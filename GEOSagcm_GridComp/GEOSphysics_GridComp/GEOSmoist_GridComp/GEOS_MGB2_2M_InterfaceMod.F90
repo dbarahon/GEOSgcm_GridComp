@@ -731,7 +731,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
             nsacwior8, mnuccror8,pracsor8, qiresor8, rate1ord_cw2pr, accre_enhan_icer8, &
             ncnstr8,  ninstr8, ngnstr8, ls_frac8
            
-      real   :: tausurf_gw, aux1, aux2,aux3, npre, dpre, nact, xscale, autscx, aux, cnv_mfd_tot, cnv_rate
+      real   :: tausurf_gw, aux1, aux2,aux3, npre, dpre, fpre, nact, xscale, autscx, aux, cnv_mfd_tot, cnv_rate
       
       
       integer,  parameter :: ncolmicro = 1
@@ -1360,6 +1360,11 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
         
       else 
            
+        ! Include freshly detrained GF2M ice in the nucleation competition.
+        if (USE_CUP_2M_MOISTURE .and. associated(DNICNV)) then
+           NCPI = NCPI + max(DNICNV, 0.0)*DT_MOIST
+        endif
+
         nmodes =  AeroPropsNew(1)%nmods
         if (.not. allocated(num_tmp)) allocate(num_tmp(nmodes))
         if (.not. allocated(dpg_tmp)) allocate(dpg_tmp(nmodes))
@@ -1374,17 +1379,18 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
           do I=1,IM
           
             kbmin= min(NINT(KPBL_SC(I, J)), LM-1)-2
-            npre =   NPRE_FRAC   
-            dpre=  1.0e-9   
-            if (NPRE_FRAC < 0.0) npre =  CNV_FRC(I,J)*ABS(NPRE_FRAC) + (1-CNV_FRC(I,J))*0.05                       
- 
-             do K = 1, LM-1 !limit to troposphere and no activation at the surface
-            
-                 
-                 
-                 npre =  npre*NCPI(I,J,K)
-                 aux2 =  QILS(I, J, K)+ QICN(I, J, K)
-                 if ((npre .gt. 0.0)  .and. (aux2 .gt. 0.)) dpre = ( aux2/(5400.0*npre*MAPL_PI))**(0.33) !Assume exponential distribution 
+            fpre = NPRE_FRAC
+            if (NPRE_FRAC < 0.0) fpre = CNV_FRC(I,J)*ABS(NPRE_FRAC) + (1.0-CNV_FRC(I,J))*0.05
+
+            do K = 1, LM-1 !limit to troposphere and no activation at the surface
+
+                 ! Use grid-mean ice number and the diameter of the full ice population.
+                 npre = max(fpre*NCPI(I,J,K), 0.0)
+                 dpre = 1.0e-9
+                 aux2 = QILS(I,J,K) + QICN(I,J,K)
+                 if (NCPI(I,J,K) > 0.0 .and. aux2 > 0.0) then
+                    dpre = (aux2/(5400.0*NCPI(I,J,K)*MAPL_PI))**(1.0/3.0)
+                 endif
 
                     do n=1,nmodes
                        num_tmp(n)   = AeroPropsNew(n)%num(I,J,K)
@@ -1584,7 +1590,14 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
      
       !update Number concentrations   
      if (associated(DNDCNV))  NCPL = NCPL + DNDCNV*DT_MOIST
-     if (associated(DNICNV))  NCPI = NCPI + DNICNV*DT_MOIST
+     if (associated(DNICNV)) then
+        if (USE_CUP_2M_MOISTURE .and. .not. USE_NCLOUD_CLIM) then
+           ! GF2M ice was added before activation; apply only the remaining tendency.
+           NCPI = NCPI + (DNICNV-DNICNV_GF)*DT_MOIST
+        else
+           NCPI = NCPI + DNICNV*DT_MOIST
+        endif
+     endif
 
 
 

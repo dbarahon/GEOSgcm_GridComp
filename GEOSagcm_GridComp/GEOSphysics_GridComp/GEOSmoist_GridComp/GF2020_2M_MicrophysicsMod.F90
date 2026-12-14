@@ -44,6 +44,7 @@ module GF2020_2M_MicrophysicsMod
   real    :: GF2M_C1D_SCALE = 1.0
   real    :: GF2M_TOP_DET_SCALE = 1.0
   logical :: GF2M_DET_LEVEL_AVERAGE = .TRUE.
+  logical :: GF2M_USE_PARENT_OPERATOR = .TRUE.
   real    :: GF2M_HOM_NEW_ICE_DIAM = 40.0e-6
   logical :: GF2M_ACTIVATE_ABOVE_CLOUD_BASE = .false.
   real    :: GF2M_MIXED_PHASE_ICE_ONSET_T = 243.15
@@ -58,6 +59,7 @@ module GF2020_2M_MicrophysicsMod
   public :: GF2M_DET_SCALE
   public :: GF2M_C1D_SCALE
   public :: GF2M_TOP_DET_SCALE, GF2M_DET_LEVEL_AVERAGE
+  public :: GF2M_USE_PARENT_OPERATOR
   public :: BKG_INP_SC_CNV
   public :: GF2M_HOM_NEW_ICE_DIAM 
   public :: GF2M_ACTIVATE_ABOVE_CLOUD_BASE

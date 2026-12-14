@@ -517,6 +517,7 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     call MAPL_GetResource(MAPL,  BKG_INP_SC_CNV,      'BKG_INP_SC_CNV:',      DEFAULT= 0.1,       __RC__) ! Scales background INP source
    
     call MAPL_GetResource(MAPL,   GF2M_DET_LEVEL_AVERAGE, 'GF2M_DET_LEVEL_AVERAGE:',      DEFAULT= .TRUE.,       __RC__) ! .true. use 0.5*(phi(k)+phi(k+1)) .false. suse the local GF2M value phi(k)
+    call MAPL_GetResource(MAPL, GF2M_USE_PARENT_OPERATOR, 'GF2M_USE_PARENT_OPERATOR:', DEFAULT=.TRUE., __RC__)
    
     call MAPL_GetResource(MAPL,   GF2M_HOM_NEW_ICE_DIAM,          'GF2M_HOM_NEW_ICE_DIAM:',          DEFAULT= 40.0e-6,  __RC__) ! Assumed effective diameter [m] of new homogeneous-freezing ice crystals used to convert frozen liquid mass to ice number
 

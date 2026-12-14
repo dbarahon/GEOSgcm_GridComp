@@ -1413,8 +1413,7 @@ CONTAINS
   
     
     !2M variables
-    ! The 2M module returns plume profiles.  The parent converts these profiles
-    ! to tendencies with the same operator used for legacy dellaqc.
+    ! Convert 2M plume profiles to detrainment tendencies using the selected closure.
     real, dimension(its:ite,kts:kte) :: pice_2m
     real, dimension(its:ite,kts:kte) :: qliq_up_2m, qice_up_2m
     real, dimension(its:ite,kts:kte) :: nliq_up_2m, nice_up_2m
@@ -2645,18 +2644,38 @@ CONTAINS
         ENDDO
      ENDIF
      IF (USE_CUP_2M_MOISTURE) THEN
-        CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
-             up_massdetro, zuo, c1d, qliq_up_2m, dellaqliq_2m, &
-             itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
-        CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
-             up_massdetro, zuo, c1d, qice_up_2m, dellaqice_2m, &
-             itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
-        CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
-             up_massdetro, zuo, c1d, nliq_up_2m, dellanliq_2m, &
-             itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
-        CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
-             up_massdetro, zuo, c1d, nice_up_2m, dellanice_2m, &
-             itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
+        IF (GF2M_USE_PARENT_OPERATOR) THEN
+           CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
+                up_massdetro, zuo, c1d, qliq_up_2m, dellaqliq_2m, &
+                itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
+           CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
+                up_massdetro, zuo, c1d, qice_up_2m, dellaqice_2m, &
+                itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
+           CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
+                up_massdetro, zuo, c1d, nliq_up_2m, dellanliq_2m, &
+                itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
+           CALL apply_cup_up_detrain_operator(cumulus, ierr, ktop, po_cup, zo_cup, &
+                up_massdetro, zuo, c1d, nice_up_2m, dellanice_2m, &
+                itf, ktf, its, ite, kts, kte, GF2M_DET_SCALE, GF2M_C1D_SCALE, GF2M_TOP_DET_SCALE)
+        ELSE
+           ! Direct local GF2M detrainment using the detraining air mass flux.
+           dellaqliq_2m = 0.0
+           dellaqice_2m = 0.0
+           dellanliq_2m = 0.0
+           dellanice_2m = 0.0
+           DO i = its, itf
+              IF (ierr(i) /= 0) CYCLE
+              DO k = kts, ktop(i)
+                 dp = 100.0 * (po_cup(i,k) - po_cup(i,k+1))
+                 IF (dp <= 0.0) CYCLE
+                 detup = max(up_massdetro(i,k), 0.0) * g / dp
+                 dellaqliq_2m(i,k) = detup * qliq_up_2m(i,k)
+                 dellaqice_2m(i,k) = detup * qice_up_2m(i,k)
+                 dellanliq_2m(i,k) = detup * nliq_up_2m(i,k)
+                 dellanice_2m(i,k) = detup * nice_up_2m(i,k)
+              ENDDO
+           ENDDO
+        ENDIF
      ENDIF
 
      !--------------------------------------------------------------------------
@@ -3140,11 +3159,8 @@ CONTAINS
   !---------------------------------------------------------------------------
   ! 2M diagnostic split tendencies.
   !
-  ! The 2M module returns plume profiles.  The parent total outqc remains
-  ! authoritative from cup_output_ens_3d(dellaqc).  The phase-resolved mass
-  ! tendencies and number tendencies were computed above with the scaled
-  ! parent detrainment operator.  qliq/qice mass tendencies have already been
-  ! rescaled so outqliq+outqice is consistent with outqc.
+  ! The phase-resolved GF2M tendencies use the selected detrainment closure;
+  ! their mass sum sets dellaqc and the corresponding vapor budget.
   !---------------------------------------------------------------------------
   IF (USE_CUP_2M_MOISTURE) THEN
      outnliq(:,:) = 0.0

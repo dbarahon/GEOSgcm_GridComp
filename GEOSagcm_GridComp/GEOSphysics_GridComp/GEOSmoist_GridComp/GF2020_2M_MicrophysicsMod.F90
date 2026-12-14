@@ -46,7 +46,8 @@ module GF2020_2M_MicrophysicsMod
   logical :: GF2M_DET_LEVEL_AVERAGE = .TRUE.
   real    :: GF2M_HOM_NEW_ICE_DIAM = 40.0e-6
   logical :: GF2M_ACTIVATE_ABOVE_CLOUD_BASE = .false.
-  real    :: GF2M_MIXED_PHASE_ICE_ONSET_T = 258.15
+  real    :: GF2M_MIXED_PHASE_ICE_ONSET_T = 243.15
+  logical :: GF2M_USE_CDNC_INCREMENT = .TRUE.
 
   public :: cup_up_moisture_2M
   public :: USE_CUP_2M_MOISTURE, ICE_AUTO_TSC_CNV, DCS_CNV, DEBUG_GF2M, AUT_SCALE_CNV
@@ -61,6 +62,7 @@ module GF2020_2M_MicrophysicsMod
   public :: GF2M_HOM_NEW_ICE_DIAM 
   public :: GF2M_ACTIVATE_ABOVE_CLOUD_BASE
   public :: GF2M_MIXED_PHASE_ICE_ONSET_T
+  public :: GF2M_USE_CDNC_INCREMENT
 
   !---------------------------------------------------------------------------
   ! Diagnostic updraft-velocity option for full 2M microphysics.
@@ -94,8 +96,8 @@ module GF2020_2M_MicrophysicsMod
   real, parameter :: dtmax_2m  = 600.0        ! s
   real, parameter :: dpmin_2m  = 1.0e-6       ! hPa protection before Pa conversion
 
-  real, parameter :: dust_frac_min_2m = 0.10
-  real, parameter :: soot_frac_min_2m = 0.10
+  real, parameter :: dust_frac_min_2m = 0.01
+  real, parameter :: soot_frac_min_2m = 0.01
   real, parameter :: seasalt_kappa_min_2m = 1.00
   real, parameter :: kappa_wfa_min_2m = 0.20
   real, parameter :: eps_vap_2m       = 0.622
@@ -170,10 +172,10 @@ module GF2020_2M_MicrophysicsMod
   real(r8), parameter :: accre_eff_rain_snow_2m = 1.0_r8
   real(r8), parameter :: accre_eff_sip_2m       = 1.0_r8
 
-  ! Aerosol activation source option.
+  ! Aerosol activation source option. GF2M_USE_CDNC_INCREMENT
   !   .true. : dNdrop_act = max(Ndrop_act - Ndrop, 0)
   !   .false.: additive behavior, dNdrop_act = Ndrop_act 
-  logical, parameter :: use_activation_target_increment_2m = .true.
+  !logical, parameter :: use_activation_target_increment_2m = .true.
 
   ! Optional precip-number-only coalescence/aggregation.
   ! These conserve falling precip mass flux but reduce rain/snow number flux,
@@ -596,8 +598,8 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
     accre_eff_rain_2m     = real(ACC_ENH_CNV, r8)
     accre_eff_snow_liq_2m = 1. 
     accre_eff_snow_ice_2m = real(ACC_ENH_ICE, r8)
-    fdrop_dust_2m         = FDROPDUST
-    fdrop_soot_2m         = FDROPSOOT
+    fdrop_dust_2m         = max(0.0, min(1.0, FDROPDUST))
+    fdrop_soot_2m         = max(0.0, min(1.0, FDROPSOOT))
     bkg_inp_scaling       = real(BKG_INP_SC_CNV, r8) 
     
     liq_lambda_bounds_mg = 1._r8 / (/ 50.e-6_r8, 2.e-6_r8 /)
@@ -1222,7 +1224,7 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
         if(tempc(i,k) <= thom_2m) then
            fhom = 1.0
         else
-           fhom = 1.0 / (1.0 + exp((tempc(i,k) - thom_2m)/dthom_2m))
+           fhom = 1.0 / (1.0 + exp(min(80.0,(tempc(i,k) - thom_2m)/dthom_2m)))
         endif
         fhom = max(0.0, min(1.0, fhom))
 
@@ -2026,7 +2028,7 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
            ! any new 2M activation above cloud base in the corrector as well.
            if(GF2M_ACTIVATE_ABOVE_CLOUD_BASE .or. k == kbase_2m) then
               nact_target_mix = max(0.0, nact_target_mix_col(k))
-              if(use_activation_target_increment_2m) then
+              if(GF2M_USE_CDNC_INCREMENT) then
                  nact_lev_mix = max(0.0, nact_target_mix - nliq_up_mix(i,k))
               else
                  nact_lev_mix = max(0.0, nact_lev_mix_col(k))
@@ -2174,7 +2176,7 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
            ! mass increment and the assumed newborn-ice effective diameter.  This
            ! keeps the corrector path consistent with the predictor path and
            ! avoids mapping all remaining liquid droplet number directly to ice.
-           dice_hom_new_m = max(1.0e-6, real(GF2M_HOM_NEW_ICE_DIAM))
+           dice_hom_new_m = max(5.0e-6, real(GF2M_HOM_NEW_ICE_DIAM))
            mice_hom_new_kg = real(rho_ice_mg) * real(pi_r8) / 6.0 * dice_hom_new_m**3
            if(qhom_mass > qsmall_2m .and. mice_hom_new_kg > 1.0e-30) then
               dn_hom_ice_src_mix = qhom_mass / mice_hom_new_kg
@@ -2747,8 +2749,8 @@ END SUBROUTINE cup_up_moisture_2M
 
     ! Diagnose finite aerosol reservoirs used by heterogeneous ice nucleation.
     ! All returned number reservoirs are mixing ratios [# kg-1].  Diameter and
-    ! sigma are number-weighted over valid modes, using the same averaging for
-    ! sigma as for diameter.
+    ! sigma are number-weighted over valid modes. Dust/soot diameter
+    ! is an area-equivalent surrogate preserving the mean effective area.
 
     implicit none
 
@@ -2770,7 +2772,9 @@ END SUBROUTINE cup_up_moisture_2M
     real :: fsoot_mode
     real :: kap_mode
     real :: ndust_m3, nsoot_m3, nseasalt_m3
-    real :: dsum_dust, dsum_soot, dsum_seasalt
+    real :: dsum_seasalt
+    real(r8) :: area_sum_dust, area_sum_soot
+    real :: n_species
     real :: ssum_dust, ssum_soot, ssum_seasalt
 
     rho_safe = max(rho_air, 1.0e-12)
@@ -2779,8 +2783,8 @@ END SUBROUTINE cup_up_moisture_2M
     nsoot_m3 = 0.0
     nseasalt_m3 = 0.0
 
-    dsum_dust = 0.0
-    dsum_soot = 0.0
+    area_sum_dust = 0._r8
+    area_sum_soot = 0._r8
     dsum_seasalt = 0.0
 
     ssum_dust = 0.0
@@ -2792,20 +2796,26 @@ END SUBROUTINE cup_up_moisture_2M
        nmode_m3    = max(0.0,    AerP_loc(im)%num(ii,jj,kk))
        dmode_m     = max(1.0e-9, AerP_loc(im)%dpg(ii,jj,kk))
        sigmode     = max(1.0e-6, AerP_loc(im)%sig(ii,jj,kk))
-       fdust_mode  = max(0.0,    AerP_loc(im)%fdust(ii,jj,kk))
-       fsoot_mode  = max(0.0,    AerP_loc(im)%fsoot(ii,jj,kk))
+       fdust_mode  = max(0.0, min(1.0, AerP_loc(im)%fdust(ii,jj,kk)))
+       fsoot_mode  = max(0.0, min(1.0, AerP_loc(im)%fsoot(ii,jj,kk)))
        kap_mode    = max(0.0,    AerP_loc(im)%kap(ii,jj,kk))
 
        if(nmode_m3 > 0.0 .and. fdust_mode > dust_frac_min_2m) then
-          ndust_m3  = ndust_m3  + nmode_m3
-          dsum_dust = dsum_dust + nmode_m3*dmode_m
-          ssum_dust = ssum_dust + nmode_m3*sigmode
+          ! Scale number and per-particle mass-based area independently.
+          n_species = nmode_m3*fdust_mode
+          ndust_m3 = ndust_m3 + n_species
+          area_sum_dust = area_sum_dust + real(n_species,r8)*real(fdust_mode,r8)* &
+               real(cup_2m_aerosol_area(dmode_m,sigmode,acorr_dust_2m),r8)
+          ssum_dust = ssum_dust + n_species*sigmode
        endif
 
        if(nmode_m3 > 0.0 .and. fsoot_mode > soot_frac_min_2m) then
-          nsoot_m3  = nsoot_m3  + nmode_m3
-          dsum_soot = dsum_soot + nmode_m3*dmode_m
-          ssum_soot = ssum_soot + nmode_m3*sigmode
+          ! Scale number and per-particle mass-based area independently.
+          n_species = nmode_m3*fsoot_mode
+          nsoot_m3 = nsoot_m3 + n_species
+          area_sum_soot = area_sum_soot + real(n_species,r8)*real(fsoot_mode,r8)* &
+               real(cup_2m_aerosol_area(dmode_m,sigmode,acorr_soot_2m),r8)
+          ssum_soot = ssum_soot + n_species*sigmode
        endif
 
        if(nmode_m3 > 0.0 .and. kap_mode > seasalt_kappa_min_2m) then
@@ -2818,8 +2828,10 @@ END SUBROUTINE cup_up_moisture_2M
 
     if(ndust_m3 > 0.0) then
        ndust_mix     = ndust_m3/rho_safe
-       ddust_mean_m  = dsum_dust/ndust_m3
        sigdust_mean  = ssum_dust/ndust_m3
+       ! Invert the area correlation: preserve number-weighted effective area.
+       ddust_mean_m = real((area_sum_dust/(real(ndust_m3,r8)*0.52_r8* &
+            real(acorr_dust_2m,r8)*exp(min(50._r8,4.5_r8*real(sigdust_mean,r8)**2))))**(1._r8/3._r8))
     else
        ndust_mix     = 0.0
        ddust_mean_m  = 0.0
@@ -2828,8 +2840,10 @@ END SUBROUTINE cup_up_moisture_2M
 
     if(nsoot_m3 > 0.0) then
        nsoot_mix     = nsoot_m3/rho_safe
-       dsoot_mean_m  = dsum_soot/nsoot_m3
        sigsoot_mean  = ssum_soot/nsoot_m3
+       ! Invert the area correlation: preserve number-weighted effective area.
+       dsoot_mean_m = real((area_sum_soot/(real(nsoot_m3,r8)*0.52_r8* &
+            real(acorr_soot_2m,r8)*exp(min(50._r8,4.5_r8*real(sigsoot_mean,r8)**2))))**(1._r8/3._r8))
     else
        nsoot_mix     = 0.0
        dsoot_mean_m  = 0.0
@@ -3001,7 +3015,8 @@ END SUBROUTINE cup_up_moisture_2M
 
     soot_imm = 0.0
     soot_con = 0.0
-    if(nsoot > 0.0 .and. dsoot_m > 0.0) then
+    ! FDROPSOOT (host BC switch) must disable immersion AND contact.
+    if(fdrop_soot_2m > 0.0 .and. nsoot > 0.0 .and. dsoot_m > 0.0) then
        ! Soot effective area uses the Popovicheva (2003)
        ! equivalent to about 50 m2 g-1.
        ahet = cup_2m_aerosol_area(dsoot_m, sigsoot, acorr_soot_2m)
@@ -3193,7 +3208,7 @@ END SUBROUTINE cup_up_moisture_2M
 
        ENDDO
 
-       if(use_activation_target_increment_2m) then
+       if(GF2M_USE_CDNC_INCREMENT) then
           ncpl_act_delta_sum_m3 = max(0.0, ncpl_act_target_sum_m3 - ncurr_m3)
           ncpl_act_delta_sum_m3 = min(ncpl_act_delta_sum_m3, ncpl_act_target_sum_m3)
        else

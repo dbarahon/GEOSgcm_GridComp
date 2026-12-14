@@ -46,14 +46,25 @@ module GEOSmoist_Process_Library
   integer, parameter :: V12_ICE_POLYNOMIAL   = 3
   integer :: ICE_FRACTION_POLYNOMIAL = 3
 
-  ! Shift parameters targeted for MODIS polynomial
-  real, parameter :: GLAC_SHIFT_LANDICE =  3.0
-  real, parameter :: GLAC_SHIFT_SEAICE  =  2.0
-  real, parameter :: GLAC_SHIFT_SNOW    =  1.0
-  real, parameter :: GLAC_SHIFT_OCEAN   =  4.0
-  real, parameter :: GLAC_SHIFT_LAND    = -1.0
-  ! Convective shift 
-  real, parameter :: GLAC_SHIFT_CONV    = 7.5   ! Will hold tropical liquid very high
+  ! Lugh ICE_FRACTION constants
+   ! Shift and slope parameters targeted for MODIS polynomial
+   real, parameter :: GLAC_SHIFT_LANDICE =  9.0
+   real, parameter :: GLAC_SLOPE_LANDICE =  0.8
+
+   real, parameter :: GLAC_SHIFT_SEAICE  =  7.5
+   real, parameter :: GLAC_SLOPE_SEAICE  =  0.8
+
+   real, parameter :: GLAC_SHIFT_SNOW    =  6.0
+   real, parameter :: GLAC_SLOPE_SNOW    =  0.8
+
+   real, parameter :: GLAC_SHIFT_OCEAN   =  0.0
+   real, parameter :: GLAC_SLOPE_OCEAN   =  1.0
+
+   real, parameter :: GLAC_SHIFT_LAND    = -2.0
+   real, parameter :: GLAC_SLOPE_LAND    =  1.1
+
+   real, parameter :: GLAC_SHIFT_CONV    = 10.0
+   real, parameter :: GLAC_SLOPE_CONV    =  0.8
 
   ! Jason ICE_FRACTION constants
    ! In anvil/convective clouds
@@ -85,19 +96,6 @@ module GEOSmoist_Process_Library
    logical :: USE_AEROSOL_NN = .TRUE.
    logical :: USE_NCLOUD_CLIM = .FALSE.
 
-   ! Size distribution dispersion scaling factors for [ICE|LIQ]_RADII_PARAM == 3.
-   ! Increasing this value increases effective radius
-   ! -----------------------------------------------------------------------------------------
-   REAL :: LIQ_RAD3_DISP = 1.30
-   REAL :: ICE_RAD3_DISP = 0.50
-
-   !- Morrison-Gettelman (2008) Liquid Gamma Closure
-   REAL :: MG_LIQ_DD_FLOOR = 5.e7 ! Droplet density floor
-   REAL :: MG_LIQ_MU = 3.0        ! Shape parameter for droplet gamma dist
-   !- Morrison-Gettelman (2008) ice mass-dimension power law:  m = a * D^b, b = 2
-   REAL :: MG_ICE_A  = 0.069      ! prefactor a [kg m^-2] for b=2  (VERIFY against MG08)
-   REAL :: MG_ICE_MU = 2.0        ! gamma-distribution shape parameter (tune; MG08 ice)
-
    integer :: WSUB_OPTION = -1
    integer :: PDFSHAPE = 1
 
@@ -113,24 +111,47 @@ module GEOSmoist_Process_Library
   real, parameter :: QPMIN   =  1.e-15    ! minimum precipitate (qr, qs, qg) values
   real, parameter :: dQCmax  =  1.e-4
   real, parameter :: T_HOM   = -38.0      ! Homogeneous freezing at -38 C
-  real, parameter :: T_WIDTH =  10.0      ! Homogeneous freezing with -38 : -28 C
+  real, parameter :: T_WIDTH =   8.0      ! Homogeneous freezing with -38 : -30 C
   real, parameter :: R_AIR     =  3.47e-3 !m3 Pa kg-1K-1
 
   ! LDRADIUS4
+  ! option for cloud liq/ice radii
+  integer :: LIQ_RADII_PARAM = 1
+  integer :: ICE_RADII_PARAM = 1
+
   ! Jason
   real, parameter :: abeta = 0.07
   real, parameter :: r13bbeta = 1./3. - 0.14
   real, parameter :: bx = 100.* (3./(4.*MAPL_PI))**(1./3.)
-  ! Liquid  based on DOI 10.1088/1748-9326/3/4/045021
-  real, parameter :: RHO_W   = 1000.0  ! Density of liquid water in kg/m^3
-  real, parameter :: rho_s   = 100.0
-  real, parameter :: rho_g   = 500.0
-  real, parameter :: rho_i   = 890.0
+
+  ! Description: Standard hydrometeor bulk densities used across cloud microphysics schemes
+  real, parameter :: rho_w   = 1000.0  ! Pure liquid water density (kg/m3)
+  real, parameter :: rho_s   = 100.0   ! Low-density snow aggregate density (kg/m3)
+  real, parameter :: rho_g   = 400.0   ! Medium-density graupel density (kg/m3)
+  real, parameter :: rho_i   = 917.0   ! Solid bulk ice density (kg/m3)
+  real, parameter :: rho_h   = 900.0   ! High-density hail density (kg/m3)
   real, parameter :: Ldiss   = 0.07    ! tunable dispersion effect
   real, parameter :: Lk      = 0.75    ! tunable shape effect (0.5:1)
   real, parameter :: Lbe     = 1./3. - 0.14
-  real, parameter :: Lbx     = Ldiss*1.e3*(3./(4.*MAPL_PI*Lk*RHO_W*1.e-3))**(1./3.)
-                             ! LDRADIUS eqs are in cgs units
+  real, parameter :: Lbx     = Ldiss*1.e3*(3./(4.*MAPL_PI*Lk*RHO_W))**(1./3.)
+                             ! LDRADIUS eqs are in cgs units (removed redundant 1.e-3)
+
+  ! Optimized inverse constants for radius calculations
+  real, parameter :: inv_4pi_rho_i = 3.0 / (4.0 * MAPL_PI * rho_i) !DO not modify. Used in MG micro
+  real, parameter :: inv_4pi_rho_w = 3.0 / (4.0 * MAPL_PI * rho_w)
+
+  ! Size distribution dispersion scaling factors for [ICE|LIQ]_RADII_PARAM == 3.
+  ! Increasing this value increases effective radius
+  ! -----------------------------------------------------------------------------------------
+  REAL :: LIQ_RAD3_DISP = 1.30
+  REAL :: ICE_RAD3_DISP = 0.70
+
+  !- Morrison-Gettelman (2008) Liquid Gamma Closure
+  REAL :: MG_LIQ_DD_FLOOR = 5.e7 ! Droplet density floor
+  REAL :: MG_LIQ_MU = 3.0        ! Shape parameter for droplet gamma dist
+  !- Morrison-Gettelman (2008) ice mass-dimension power law:  m = a * D^b, b = 2
+  REAL :: MG_ICE_A  = 0.069      ! prefactor a [kg m^-2] for b=2  (VERIFY against MG08)
+  REAL :: MG_ICE_MU = 2.0        ! gamma-distribution shape parameter (tune; MG08 ice)
 
   ! combined constants
   real, parameter :: cpbgrav = MAPL_CP/MAPL_GRAV
@@ -251,10 +272,6 @@ module GEOSmoist_Process_Library
 
   REAL :: r2o7, lam_r000, lam_r001
 
-  ! option for cloud liq/ice radii
-  integer :: LIQ_RADII_PARAM = 1
-  integer :: ICE_RADII_PARAM = 1
-
   ! defined to determine CNV_FRACTION
   real    :: CNV_FRACTION_MIN =  500.0
   real    :: CNV_FRACTION_MAX = 1500.0
@@ -285,10 +302,6 @@ module GEOSmoist_Process_Library
    
   real :: GF2M_MIXED_PHASE_ICE_ONSET_T = 258.15
  
-  ! Storage of aerosol properties for activation
-  !type(AerPropsNew) :: AeroPropsNew(nsmx_par)
-  !type(AerProps), allocatable, dimension (:,:,:) :: AeroProps
-
   ! Tracer Bundle things for convection
   type CNV_Tracer_Type
       real, pointer              :: Q(:,:,:) => null()
@@ -313,7 +326,7 @@ module GEOSmoist_Process_Library
   public :: WSUB_OPTION, PDFSHAPE, ANVIL_EVAP_SUBL3
   public :: CNV_Tracer_Type, CNV_Tracers, CNV_Tracers_Init
   public :: USE_BERGERON, USE_AEROSOL_NN, USE_NCLOUD_CLIM
-  public :: ICE_RAD3_DISP
+  public :: LIQ_RAD3_DISP, ICE_RAD3_DISP
   public :: MG_ICE_MU, MG_ICE_A, MG_LIQ_DD_FLOOR, MG_LIQ_MU
   public :: RAW_MODIS_POLYNOMIAL, JASON_ICE_POLYNOMIAL, V12_ICE_POLYNOMIAL
   public :: ICE_FRACTION_POLYNOMIAL
@@ -341,6 +354,7 @@ module GEOSmoist_Process_Library
   public :: smooth_cloud_binary
   public :: pdf_alpha
   public :: pfreezing
+   public :: Contrail_Potential
   public :: get_fac_eis
   public :: neg_adj_external
   public :: compute_sgs_vvel
@@ -351,6 +365,7 @@ module GEOSmoist_Process_Library
   public :: refl10cm_allow_wet_graupel, refl10cm_allow_wet_snow
   public :: DBZ_VAR_INTERCP, DBZ_LIQUID_SKIN
   public :: LIQUID_SKIN_SNOW, LIQUID_SKIN_GRAUPEL, LIQUID_SKIN_HAIL
+  public :: inv_4pi_rho_w, inv_4pi_rho_i 
   
   contains
 
@@ -669,6 +684,7 @@ module GEOSmoist_Process_Library
       real             :: t_cels, liq_frac_raw, taper, u
       real             :: tc_shifted, tc, ptc
       real             :: glac_shift_local
+      real             :: glac_slope_local
       real             :: ICEFRCT_C, ICEFRCT_M
 
       ! Use module-level active polynomial setting
@@ -732,43 +748,55 @@ module GEOSmoist_Process_Library
  
       case (V12_ICE_POLYNOMIAL)
 
-         ! ---------------------------------------------------------
-         ! Handle GLAC_SHIFT safely
-         ! ---------------------------------------------------------
-         select case (NINT(SRF_TYPE))
-            case (SRF_TYPE_LANDICE); glac_shift_local =  GLAC_SHIFT_LANDICE
-            case (SRF_TYPE_ICE);     glac_shift_local =  GLAC_SHIFT_SEAICE
-            case (SRF_TYPE_SNOW);    glac_shift_local =  GLAC_SHIFT_SNOW
-            case (SRF_TYPE_OCEAN);   glac_shift_local =  GLAC_SHIFT_OCEAN
-            case (SRF_TYPE_LAND);    glac_shift_local =  GLAC_SHIFT_LAND
-            case default;            glac_shift_local =  GLAC_SHIFT_CONV
-         end select
-         ! include the convective fraction
-         glac_shift_local = glac_shift_local + GLAC_SHIFT_CONV*CNV_FRACTION
+        ! ---------------------------------------------------------
+        ! Handle GLAC_SHIFT and GLAC_SLOPE safely
+        ! ---------------------------------------------------------
+        select case (NINT(SRF_TYPE))
+           case (SRF_TYPE_LANDICE)
+              glac_shift_local = GLAC_SHIFT_LANDICE
+              glac_slope_local = GLAC_SLOPE_LANDICE
+           case (SRF_TYPE_ICE)
+              glac_shift_local = GLAC_SHIFT_SEAICE
+              glac_slope_local = GLAC_SLOPE_SEAICE
+           case (SRF_TYPE_SNOW)
+              glac_shift_local = GLAC_SHIFT_SNOW
+              glac_slope_local = GLAC_SLOPE_SNOW
+           case (SRF_TYPE_OCEAN)
+              glac_shift_local = GLAC_SHIFT_OCEAN
+              glac_slope_local = GLAC_SLOPE_OCEAN
+           case (SRF_TYPE_LAND)
+              glac_shift_local = GLAC_SHIFT_LAND
+              glac_slope_local = GLAC_SLOPE_LAND
+           case default
+              glac_shift_local = GLAC_SHIFT_CONV
+              glac_slope_local = GLAC_SLOPE_CONV
+        end select
 
-         ! Calculate the actual unclipped Celsius temperature
-         t_cels = TEMP - MAPL_TICE
+        ! Include convective fraction blending for both shift and slope
+        glac_shift_local = glac_shift_local + (GLAC_SHIFT_CONV - glac_shift_local) * CNV_FRACTION
+        glac_slope_local = glac_slope_local + (GLAC_SLOPE_CONV - glac_slope_local) * CNV_FRACTION
 
-         tc = MAX(-46.0,MIN(t_cels,46.0)) 
-         tc_shifted = tc + glac_shift_local
+        ! Calculate the actual unclipped Celsius temperature
+        t_cels = TEMP - MAPL_TICE
 
-         ! Calculate new polynomial
-         ptc = 7.6725 + 1.0118*(tc_shifted) + 0.1422*(tc_shifted)**2 + 0.0106*(tc_shifted)**3 + 0.000339*(tc_shifted)**4 + 0.00000395*(tc_shifted)**5
-         liq_frac_raw = 1.0/(1.0 + exp(-1.0*ptc))
+        tc = MAX(-46.0, MIN(t_cels, 46.0))
+        tc_shifted = tc + glac_shift_local
 
-         ! Calculate the smooth taper to force liquid to 0.0 at and below T_HOM
-         ! u scales from 0.0 (at T_HOM = -40 C) to 1.0 (at T_HOM + T_WIDTH = -30 C)
-         u = (t_cels - T_HOM) / T_WIDTH
-         u = MAX(0.0, MIN(u, 1.0))
+        ! Calculate base Hu et al. polynomial
+        ptc = 7.6725 + 1.0118*(tc_shifted) + 0.1422*(tc_shifted)**2 + 0.0106*(tc_shifted)**3 + 0.000339*(tc_shifted)**4 + 0.00000395*(tc_shifted)**5
+        
+        ! Apply slope scaling inside the exponential
+        liq_frac_raw = 1.0 / (1.0 + exp(-1.0 * ptc * glac_slope_local))
 
-         ! C2-continuous Smootherstep: 6u^5 - 15u^4 + 10u^3
-         ! Evaluated using Horner's method to avoid slow power (**) operators
-         taper = (u**3) * (10.0 + u * (-15.0 + u * 6.0))
+        ! Calculate the smooth taper to force liquid to 0.0 at and below T_HOM
+        u = (t_cels - T_HOM) / T_WIDTH
+        u = MAX(0.0, MIN(u, 1.0))
 
-         ! 4. Apply the taper to the liquid fraction and compute the final ice fraction
-         ! At and below -40 C: taper = 0.0 -> ICEFRCT = 1.0 (100% Ice)
-         ! At and above -30 C: taper = 1.0 -> ICEFRCT = 1.0 - liq_frac_raw (Original Hu)
-         ICEFRCT = 1.0 - (liq_frac_raw * taper)
+        ! C2-continuous Smootherstep evaluated using Horner's method
+        taper = (u**3) * (10.0 + u * (-15.0 + u * 6.0))
+
+        ! Apply the taper to the liquid fraction and compute the final ice fraction
+        ICEFRCT = 1.0 - (liq_frac_raw * taper)
 
      case default
        print *, 'ICE_FRACTION_SC: Unknown ICE_FRACTION_POLYNOMIAL = ', ICE_FRACTION_POLYNOMIAL
@@ -956,13 +984,16 @@ module GEOSmoist_Process_Library
        REAL :: frac
        REAL :: R_VOLUME
        REAL :: poly, ICEFRCT
+       REAL :: LWC_SAFE, NNL_SAFE
+       REAL :: IWC_SAFE, NNI_SAFE
 
        ! Diameter-to-radius factor used by the Sun ice formulation.
        ! 3*sqrt(3)/8 for the assumed hexagonal-column geometry.
        REAL, PARAMETER :: geom_hex = 0.64952
 
-       ! NNI is supplied in m^-3:
-       REAL, PARAMETER :: NNI_SAFE  = 1.e0
+       ! Optimized inverse constants for radius calculations
+       REAL, PARAMETER :: INV_4PI_RHO_I = 2.60417e-4  ! 3/(4*pi*917)
+       REAL, PARAMETER :: INV_4PI_RHO_W = 2.38732e-4  ! 3/(4*pi*1000)
 
        !-----------------------------------------------------------------------
        ! Air density
@@ -1005,22 +1036,29 @@ module GEOSmoist_Process_Library
               ! LIQUID DROPLET EFFECTIVE RADIUS
               !====================================================================
               ! Convert mixing ratio [kg/kg] to liquid water content [kg/m3]
-              LWC = QC * RHO ! air density [kg/m3] * ice cloud mixing ratio [kg/kg]
+              LWC = QC * RHO ! air density [kg/m3] * liquid cloud mixing ratio [kg/kg]
               ! Guard against clear-sky or unactivated cloud droplets
-              IF (LWC > 1.e-12 .and. NNL > 1.e-3) THEN
+              IF (LWC > 0.0 .and. NNL > 0.0) THEN
+                 ! Apply floors to prevent unrealistic radii from very low values
+                 LWC_SAFE = MAX(LWC, 1.e-5)   ! 0.01 g/m^3 = 10 mg/m^3
+                 NNL_SAFE = MAX(NNL, 1.e7)    ! 10 cm^-3 = 10^7 m^-3
                  ! Volume Mean Radius calculation (meters)
-                 ! Uses liquid water density (1000.0 kg/m3)
-                 R_VOLUME = ( (3.0 * LWC) / (4.0 * MAPL_PI * 1000.0 * NNL) )**(1.0/3.0)
+                 ! Uses optimized constant for liquid water density (1000.0 kg/m3)
+                 R_VOLUME = (INV_4PI_RHO_W * LWC_SAFE / NNL_SAFE)**(1.0/3.0)
                  ! Effective Radius with convective enhancement
                  !   - Broader size distributions in strong updrafts
-                 RADIUS = (LIQ_RAD3_DISP + 1.05 * SQRT(CNV_FRC)) * R_VOLUME
+                 RADIUS = (LIQ_RAD3_DISP + 1.05 * CNV_FRC) * R_VOLUME
                  ! ================================================================
                  ! Increase RLIQ in deep CNV_FRC regions and anvils
                  ! ================================================================
-                 RADIUS = MIN(60.e-6, MAX(5.0e-6 + 7.5e-6 * SQRT(CNV_FRC), RADIUS))
+                 RADIUS = MIN(60.e-6, MAX(5.0e-6 + 7.5e-6 * CNV_FRC, RADIUS))
               ELSE
-                 ! Default background liquid droplet radius (4 microns)
-                 RADIUS = 4.e-6
+                 !-----------------------------------------------------------------
+                 ! Liu and Daum (2000, 2005); Liu et al. (2008) Temperature Based
+                 !-----------------------------------------------------------------
+                 LWC = 1.e3 * LWC ! convert to [g/m3]
+                 RADIUS = MIN(60.e-6, MAX(5.0e-6, &
+                           1.e-6 * Lbx * (LWC/NNX)**Lbe))
               END IF
           ELSE
              !-----------------------------------------------------------------
@@ -1037,7 +1075,7 @@ module GEOSmoist_Process_Library
              !       [LWC/N].
              !-----------------------------------------------------------------
              DROP_DENS = MAX(NNL, MG_LIQ_DD_FLOOR)
-             LWC       = RHO * QC ! air density [kg/m3] * ice cloud mixing ratio [kg/kg]
+             LWC       = RHO * QC ! air density [kg/m3] * liquid cloud mixing ratio [kg/kg]
              IF (LWC > 0.0 .AND. DROP_DENS > 0.0) THEN
                 AA = ((3.0 * (MG_LIQ_MU + 2.0) * (MG_LIQ_MU + 1.0)) / &
                       (4.0 * MAPL_PI * RHO_W * (MG_LIQ_MU + 3.0)**2))**(1.0/3.0)
@@ -1081,32 +1119,47 @@ module GEOSmoist_Process_Library
              RADIUS = MIN(150.e-6, MAX(5.e-6, 1.e-6*RADIUS)) ! Preserve legacy micron scaling
           ELSE IF (ICE_RADII_PARAM == 3) THEN
              !====================================================================
-             ! ICE EFFECTIVE RADIUS
-             ! 
+             ! ICE EFFECTIVE RADIUS 
+             !                   
              ! Problem: DeMott activation severely underpredicts NNI in deep tropics
              ! (0.01-0.1 L^-1 vs observed 50-100 L^-1 from homogeneous freezing).
-             ! This produces unrealistically large ice crystals (r_eff > 150 μm)
+             ! This produces unrealistically large ice crystals (r_eff > 150 ?m)
              ! that make tropical anvils too transparent to radiation.
              !
              ! Tighter limits on the radius here prevents unrealistically large ice crystals
              ! while preserving aerosol-cloud interactions in heterogeneous regimes.
              !====================================================================
              IWC = QC * RHO
-             IF (IWC > 1.e-12 .AND. NNI > NNI_SAFE) THEN
+             IF (IWC > 0.0 .AND. NNI > 0.0) THEN
+                ! Apply floors to prevent unrealistic radii from very low values
+                IWC_SAFE = MAX(IWC, 1.e-7)  ! 0.1 mg/m^3
+                NNI_SAFE = MAX(NNI, 0.1)    ! 0.1 L^-1 = 100 m^-3
                 ! Calculate the physical NNI-based radius. The condition above
                 ! protects the calculation from division by very small NNI.
-                R_VOLUME = ((3.0 * IWC) / &
-                            (4.0 * MAPL_PI * 917.0 * NNI))**(1.0/3.0)
-                RADIUS = (ICE_RAD3_DISP + 1.10 * SQRT(CNV_FRC)) * R_VOLUME
+                ! Lowered NNI threshold from 100 to 50 L^-1 to use physical 
+                ! calculation more frequently and reduce oversized crystals.
+                R_VOLUME = (INV_4PI_RHO_I * IWC_SAFE / NNI_SAFE)**(1.0/3.0)
                 ! ================================================================
-                ! Decrease RICE maximum outside of deep CNV_FRC regions and anvils
+                ! CNV_FRC-dependent scaling with regime-specific constraints
+                ! The concave CAPE mapping naturally provides lower CNV_FRC for
+                ! anvils and higher CNV_FRC for cores
                 ! ================================================================
-                RADIUS = MIN( 150.e-6 - (75.e-6 * (1.0 - SQRT(CNV_FRC))), &
-                              MAX(25.e-6, RADIUS) )
+                RADIUS = (ICE_RAD3_DISP + 1.3 * CNV_FRC) * R_VOLUME
+                RADIUS = MIN( 140.e-6 - (70.e-6 * (1.0 - CNV_FRC)), &
+                              MAX(30.e-6, RADIUS) )
              ELSE
-                ! Fall back to a physically realistic baseline radius for pristine, 
-                ! non-convective upper-trop cirrus instead of using the anvil scheme.
-                RADIUS = 50.e-6 
+                !-----------------------------------------------------------------
+                ! Sun (2001) temperature-based fallback
+                !
+                ! Modified temperature dependence: flatline at -40 C (T_HOM).
+                ! Used when IWC or NNI are too low for physical calculation.
+                !-----------------------------------------------------------------
+                IWC = 1.e3*IWC ! convert to [g/m3] for Sun (2001) formulation
+                TC = MAX(MIN(0.0, TE-MAPL_TICE),T_HOM)
+                AA = 45.8966 * MAX(IWC,1.e-10)**0.2214
+                BB = 0.79570 * MAX(IWC,1.e-10)**0.2535 * TC
+                RADIUS = geom_hex * (1.2351 + 0.0105*TC) * (AA + BB)
+                RADIUS = MIN(150.e-6, MAX(5.e-6, 1.e-6*RADIUS)) ! Preserve legacy micron scaling
              END IF
           ELSE
              !-----------------------------------------------------------------
@@ -2663,17 +2716,17 @@ module GEOSmoist_Process_Library
     real(4), intent(out) :: qt1, qt2, sigqt1, sigqt2, w1, w2, sigw1, sigw2
 
     ! Local variables
-    real(4) :: tmp, fac, qt3bar_local
+    real(4) :: tmp, fac, qt3bar_local, offset_max
 
     ! Calculate beta
     beta = (MAPL_RGAS/MAPL_RVAP) * (MAPL_ALHL/(MAPL_RGAS*tbar)) * (MAPL_ALHL/(MAPL_CP*tbar))
 
     ! If some skewness is present
-    if (a > 0.001 .and. a < 0.5 .and. &
+    if (a > 0.001 .and. a < 1.0-1.e-6 .and. a /= 0.5 .and. &
         (qt3bar > 0.0 .or. t3bar > 0.0 .or. w3bar > 0.0)) then
 
       ! Empirical adjustment to ensure realizability
-      qt3bar_local = min(qt3bar, (sqrt(qt2bar) * (0.6 + 1.5 * exp(-10.0 * a)))**3)
+      qt3bar_local = min(qt3bar, (sqrt(max(qt2bar,0.0)) * (0.6 + 1.5 * exp(-10.0 * a)))**3)
 
       tmp = 1.0 - (1.0 - a) - a**3 / (1.0 - a)**2
 
@@ -2687,44 +2740,52 @@ module GEOSmoist_Process_Library
         qt2 = abs(qt3bar_local)**(1.0/3.0)
       end if
 
+      ! Bound between-component variance by the supplied total variance.
+      offset_max = sqrt(max(t2bar,0.0)*(1.0-a)/a)
+      t2 = sign(min(abs(t2),offset_max),t2)
+      offset_max = sqrt(max(w2bar,0.0)*(1.0-a)/a)
+      w2 = sign(min(abs(w2),offset_max),w2)
       t1 = a * t2 / (a - 1.0)
       w1 = a * w2 / (a - 1.0)
 
       fac = sqrt(a / (1.0 - a))
       tmp = max(0.0, t2bar - (1.0 - a) * t1**2 - a * t2**2)
-      sigt1 = sqrt(tmp / (1.0 - a + a * fac))
+      sigt1 = sqrt(tmp / (1.0 - a + a * fac**2))
       sigt2 = fac * sigt1
       tmp = max(0.0, w2bar - (1.0 - a) * w1**2 - a * w2**2)
-      sigw1 = sqrt(tmp / (1.0 - a + a * fac))
+      sigw1 = sqrt(tmp / (1.0 - a + a * fac**2))
       sigw2 = fac * sigw1
 
     else
 
       t1 = 0.0
       t2 = 0.0
-      sigt1 = sqrt(t2bar)
+      sigt1 = sqrt(max(t2bar,0.0))
       sigt2 = sigt1
       w1 = 0.0
       w2 = 0.0
-      sigw1 = sqrt(w2bar)
+      sigw1 = sqrt(max(w2bar,0.0))
       sigw2 = sigw1
 
     end if
 
-    if (a > 0.001 .and. qt3bar > 0.0 .and. a < 0.5) then
+    if (a > 0.001 .and. a < 1.0-1.e-6 .and. qt3bar > 0.0 .and. a /= 0.5) then
 
-      qt1 = a * qt2 / (a - 1.0)
+      ! Enforce zero weighted perturbation and realizable moisture variance.
+      offset_max = sqrt(max(qt2bar,0.0)*(1.0-a)/a)
+      qt2 = min(qt2,offset_max)
+      qt1 = -a * qt2 / (1.0 - a)
 
       fac = sqrt(a / (1.0 - a))
       tmp = max(0.0, qt2bar - (1.0 - a) * qt1**2 - a * qt2**2)
-      sigqt1 = sqrt(tmp / (1.0 - a + a * fac))
+      sigqt1 = sqrt(tmp / (1.0 - a + a * fac**2))
       sigqt2 = fac * sigqt1
 
     else
 
       qt1 = 0.0
       qt2 = 0.0
-      sigqt1 = sqrt(qt2bar)
+      sigqt1 = sqrt(max(qt2bar,0.0))
       sigqt2 = sigqt1
 
     end if
@@ -2763,8 +2824,9 @@ module GEOSmoist_Process_Library
 
     s1 = qtbar + qt1 - qsat1 * (1.0 + beta * (qtbar + qt1)) * cq
 
-    sigs1 = max(1e-6*qtbar,sqrt(ct**2 * sigt1**2 + cq**2 * sigqt1**2 - &
-                 2.0 * ct * cq * sigt1 * sigqt1 * rtqt))
+    sigs1 = max(1.e-12,1.e-6*abs(qtbar),sqrt(max(0.0, &
+                 ct**2 * sigt1**2 + cq**2 * sigqt1**2 - &
+                 2.0 * ct * cq * sigt1 * sigqt1 * rtqt)))
 
     cld1 = 0.5 * (1.0 + erf(s1 / (sqrt2 * sigs1)))
 
@@ -2774,8 +2836,9 @@ module GEOSmoist_Process_Library
       qsat2 = qsat + dqsat * t2pert
       s2 = qtbar + qt2 - qsat2 * (1.0 + beta * (qtbar + qt2)) / &
            (1.0 + beta * qsat2)
-      sigs2 = max(1e-6*qtbar,sqrt(ct**2 * sigt2**2 + cq**2 * sigqt2**2 - &
-                   2.0 * ct * cq * sigt2 * sigqt2 * rtqt))
+      sigs2 = max(1.e-12,1.e-6*abs(qtbar),sqrt(max(0.0, &
+                   ct**2 * sigt2**2 + cq**2 * sigqt2**2 - &
+                   2.0 * ct * cq * sigt2 * sigqt2 * rtqt)))
       cld2 = 0.5 * (1.0 + erf(s2 / (sqrt2 * sigs2)))
       qc2 = max(0.0, s2 * cld2 + (sigs2 / sqrt2pi) * exp(-0.5 * (s2/sigs2)**2))
     else
@@ -4391,7 +4454,7 @@ module GEOSmoist_Process_Library
              W2bar       , &
              QT3         , &
              HL3         , &
-             PDF_A       )
+             PDF_A, QIAN )
 
        implicit none
 
@@ -4423,6 +4486,7 @@ module GEOSmoist_Process_Library
        real, intent(in) :: QT3
        real, intent(in) :: HL3
        real, intent(in) :: PDF_A
+       real, optional, intent(in) :: QIAN ! Grid-mean anvil ice
 
        !-------------------------------------------------------------------
        ! Environmental state
@@ -4453,7 +4517,6 @@ module GEOSmoist_Process_Library
 
        logical :: scice_enabled
        logical :: ice_active
-       logical :: use_ice_pdf_threshold
 
        !-------------------------------------------------------------------
        ! Double-Gaussian working variables
@@ -4549,18 +4612,17 @@ module GEOSmoist_Process_Library
        qs_thr  = qs_sat
        dqs_thr = dqs_sat
 
-       scice_use     = min(max(SCICE, 1.0), 1.7)
+       scice_use     = min(max(SCICE, 1.0), 1.8)
        scice_enabled = scice_use > 1.0
        ice_active    = qc_ice_env > QCMIN
+       if (present(QIAN)) ice_active = ice_active .or. (QIAN > QCMIN)
 
-       use_ice_pdf_threshold = .false.
 
        if (scice_enabled .and. TE < THOM) then
           ! GEOS_QsatICE expects pressure in Pa.
           qs_ice = GEOS_QsatICE(TE, PL*100.0, DQ=dqs_ice)
           qs_ice = max(qs_ice, CLD_QABS_MIN)
 
-          use_ice_pdf_threshold = .true.
 
           if (ice_active) then
              ! Existing ice is maintained at ice saturation.
@@ -4665,22 +4727,12 @@ module GEOSmoist_Process_Library
           qc_pdf    = qc_env
           wqc_dummy = 0.0
 
-          if (use_ice_pdf_threshold .or. &
-              qt_env + q2 + 2.0*sigmaqt2 > qs_thr) then
-
-             ! The ice-threshold path evaluates the complete double-Gaussian
-             ! mixture. Otherwise, retain the legacy component-2 two-sigma gate.
-             call partition_dblgss2( &
-                  exner, PDF_A, beta, rwqt, rwhl, rhlqt,           &
-                  t1, t2, sigt1, sigt2, qt_env, q1, q2,           &
-                  sigmaqt1, sigmaqt2, w1, w2, sigw1, sigw2,       &
-                  qs_thr, dqs_thr, qc_pdf, cf_env, wqc_dummy )
-
-          else
-             qc_pdf    = 0.0
-             cf_env    = 0.0
-             wqc_dummy = 0.0
-          end if
+          ! Integrate both Gaussian components without a total-water prefilter.
+          call partition_dblgss2( &
+               exner, PDF_A, beta, rwqt, rwhl, rhlqt, &
+               t1, t2, sigt1, sigt2, qt_env, q1, q2, &
+               sigmaqt1, sigmaqt2, w1, w2, sigw1, sigw2, &
+               qs_thr, dqs_thr, qc_pdf, cf_env, wqc_dummy )
 
        case default
           ! Unsupported PDF: retain the incoming environmental cloud fraction.
@@ -5852,7 +5904,7 @@ real function get_fac_eis (eis, SRF_TYPE)
        get_fac_eis = 0.0
     else
        ! Smooth function from 0 to 1
-       get_fac_eis = (eis / 10.0)**2
+       get_fac_eis = SQRT(eis / 10.0)
     endif
 end function get_fac_eis
 
@@ -5912,39 +5964,39 @@ end subroutine compute_sgs_vvel
 
 !*************************************************************
 ! Error function wrapper.
-!
+! 
 ! Uses intrinsic erf when available and enabled at compile time:
 !   add -DHAVE_INTRINSIC_ERF to CPP/FPP flags.
-!
+! 
 ! Otherwise uses Winitzki-style approximation.
 !*************************************************************
 real function ERFAPP(x)
-
+  
   implicit none
-
+  
   real, intent(in) :: x
-
+  
 #ifdef HAVE_INTRINSIC_ERF
-
+  
   intrinsic :: erf
-
+  
   ERFAPP = erf(x)
 
 #else
-
+  
   real*8 :: xx, arg
-
+  
   xx = x * x
-
+  
   arg = xx * (1.27324d0 + 0.147d0 * xx) / &
              (1.0d0     + 0.147d0 * xx)
-
+  
   ERFAPP = sqrt(max(0.0d0, 1.0d0 - exp(-arg)))
-
+  
   if (x < 0.0d0) ERFAPP = -ERFAPP
-
+      
 #endif
-
+      
 end function ERFAPP
 
 !=============================================
@@ -5977,7 +6029,7 @@ subroutine hystpdf_2M( &
 
    ! --- Internal variables ---
    real :: inv_env_frac, cf_env, qc_env, qv_env, t_env, qs_env
-   real :: qc_old, qv_old, t_old, cf_old, qc_old_0
+   real :: qc_old, qv_old, t_old, cf_old, qc_old_0, qv_env_0
    real :: qc_ice_env, qt_env, hl_env, dqs, qsx, qsnx, scice, fQi
    real :: qs_sat, qs_thr, dqs_sat, dqs_thr
    real :: qs_ice, dqs_ice
@@ -5990,7 +6042,6 @@ subroutine hystpdf_2M( &
    logical :: scice_enabled
    logical :: ice_active
    logical :: use_ice_nucleation_threshold
-   logical :: use_ice_pdf_threshold
    logical :: nucleated_this_iter
 
    integer :: n, nmax
@@ -6020,13 +6071,14 @@ subroutine hystpdf_2M( &
 
    scice_enabled = scice > 1.0
 
-   ! Resolved environmental ice controls the hysteresis state.
-   ! QICN is outside the environmental fraction solved here.
-   ice_active = qc_ice_env > QCMIN
+   ! Detrained ice can seed environmental ice maintenance.
+   ice_active = qc_ice_env > QCMIN .or. QICN > QCMIN
 
    ! =======================================================================
    ! PHASE 2: Precalculate double-Gaussian PDF
    ! =======================================================================
+   fQi = ice_fraction(t_env, CNVFRC, SRF_TYPE)
+   alhxbcp = (1.0-fQi)*alhlbcp + fQi*alhsbcp
    if (PDFSHAPE == 6) then
       exner = (PL / 1.e3)**MAPL_KAPPA
 
@@ -6060,6 +6112,7 @@ subroutine hystpdf_2M( &
    nmax = 20
 
    qc_old_0 = qc_env
+   qv_env_0 = qv_env
 
    do n = 1, nmax
 
@@ -6070,7 +6123,6 @@ subroutine hystpdf_2M( &
 
       nucleated_this_iter          = .false.
       use_ice_nucleation_threshold = .false.
-      use_ice_pdf_threshold        = .false.
 
       ! Legacy saturation. This remains the default and determines PDF width.
       ! GEOS_DQSAT expects pressure in hPa.
@@ -6095,7 +6147,6 @@ subroutine hystpdf_2M( &
          ! GEOS_QsatICE expects pressure in Pa.
          qs_ice = GEOS_QsatICE(t_env, PL*100.0, DQ=dqs_ice)
 
-         use_ice_pdf_threshold = .true.
 
          if (ice_active) then
             ! Maintenance threshold.
@@ -6154,41 +6205,11 @@ subroutine hystpdf_2M( &
 
       elseif (PDFSHAPE == 6) then
 
-         if (use_ice_pdf_threshold) then
-
-            ! Ice-threshold path:
-            !
-            ! Evaluate both Gaussian components without the legacy
-            ! two-sigma prefilter. The original t1/t2 plume-temperature
-            ! perturbations remain active inside partition_dblgss2.
-
-            call partition_dblgss2( exner, PDF_A, beta, rwqt, rwhl, rhlqt, &
-                                    t1, t2, sigt1, sigt2, qt_env, q1, q2,  &
-                                    sigmaqt1, sigmaqt2, w1, w2, sigw1,    &
-                                    sigw2, qs_env, dqs, qc_env, cf_env, WQC )
-
-         else
-
-            ! Exact legacy PDFSHAPE=6 path. This is used when:
-            !
-            !   * SC_ICE is absent;
-            !   * SC_ICE = 1;
-            !   * T >= THOM.
-            !
-            if (qt_env + q2 + 2.0*sigmaqt2 > qs_env) then
-
-
-               call partition_dblgss2( exner, PDF_A, beta, rwqt, rwhl, &
-                                       rhlqt, t1, t2, sigt1, sigt2,    &
-                                       qt_env, q1, q2, sigmaqt1,       &
-                                       sigmaqt2, w1, w2, sigw1, sigw2, &
-                                       qs_env, dqs, qc_env, cf_env, WQC )
-            else
-               qc_env = 0.0
-               cf_env = 0.0
-               WQC    = 0.0
-            end if
-         end if
+         ! Integrate both Gaussian components without a total-water prefilter.
+         call partition_dblgss2( exner, PDF_A, beta, rwqt, rwhl, rhlqt, &
+                                 t1, t2, sigt1, sigt2, qt_env, q1, q2, &
+                                 sigmaqt1, sigmaqt2, w1, w2, sigw1, &
+                                 sigw2, qs_env, dqs, qc_env, cf_env, WQC )
       end if
 
       ! --------------------------------------------------------------------
@@ -6196,9 +6217,9 @@ subroutine hystpdf_2M( &
       ! --------------------------------------------------------------------
       if (USE_BERGERON) then
 
-         dq_call = qc_env - qc_old
+         dq_call = (qc_env - qc_old_0)*(1.0-CLCN)
 
-         call WBF_Partition( DT, PL, t_env, qt_env, QILS, QICN, QLLS, &
+         call WBF_Partition( DT, PL, t_env, max(qv_env_0,0.0), QILS, QICN, QLLS, &
                              QLCN, CLLS, CLCN, NL, NI, dq_call, fQi,   &
                              CNVFRC, SRF_TYPE, needs_preexisting )
       else
@@ -6235,12 +6256,28 @@ subroutine hystpdf_2M( &
          qc_env = qc_old + 0.7*(qc_env-qc_old)
       end if
 
-      ! Update environmental vapor and temperature.
-      qv_env = qv_old - (qc_env-qc_old)
+      ! Bound net condensation by the initial environmental vapor reservoir.
+      qc_env = max(0.0, min(qc_env, qc_old_0 + max(qv_env_0,0.0)))
+      dq_call = (qc_env-qc_old_0)*(1.0-CLCN)
 
-      t_env = t_old                                                     &
-            + (1.0-fQi)*alhlbcp*(qc_env-qc_old)*(1.0-CLCN)             &
-            +       fQi *alhsbcp*(qc_env-qc_old)*(1.0-CLCN)
+      ! Partition the net timestep increment, not the numerical iteration increment.
+      if (USE_BERGERON) then
+         call WBF_Partition(DT, PL, t_env, max(qv_env_0,0.0), QILS, QICN, QLLS, &
+                            QLCN, CLLS, CLCN, NL, NI, dq_call, fQi, &
+                            CNVFRC, SRF_TYPE, needs_preexisting)
+      end if
+      alhxbcp = (1.0-fQi)*alhlbcp + fQi*alhsbcp
+
+      ! Match the phase-resolved latent heating used in the final state update.
+      if (dq_call < 0.0) then
+         dq_liq = max(dq_call, -QLLS)
+         dq_ice = max(dq_call-dq_liq, -QILS)
+      else
+         dq_liq = (1.0-fQi)*dq_call
+         dq_ice = fQi*dq_call
+      end if
+      qv_env = qv_env_0 - (qc_env-qc_old_0)
+      t_env = TE + alhlbcp*dq_liq + alhsbcp*dq_ice
 
       PDFITERS = n
 
@@ -6311,51 +6348,43 @@ end subroutine hystpdf_2M
       real,    intent(in)  :: dt                   ! Time step (s)
       real,    intent(in)  :: pl                   ! Pressure (hPa/mb)
       real,    intent(in)  :: t_env                ! Environmental temperature (K)
-      real,    intent(in)  :: qv                   ! Water vapor specific humidity
+      real,    intent(in)  :: qv                   ! Initial environmental vapor specific humidity
       real,    intent(in)  :: q_ice_ls, q_ice_cn   ! Resolved (LS) & Convective (CN) Ice mass
       real,    intent(in)  :: q_liq_ls, q_liq_cn   ! Resolved (LS) & Convective (CN) Liquid mass
       real,    intent(in)  :: cld_frac_ls          ! Resolved cloud fraction
       real,    intent(in)  :: cld_frac_cn          ! Convective cloud fraction
-      real,    intent(in)  :: n_liq, n_ice         ! Specific number concentrations (liquid, ice)
-      real,    intent(in)  :: dq_tot               ! Total condensate change in this PDF iteration
+      real,    intent(in)  :: n_liq, n_ice         ! Grid-mean number mixing ratios (kg-1)
+      real,    intent(in)  :: dq_tot               ! Net grid-mean condensate change over the timestep
       real,    intent(out) :: f_ice                ! Fraction of new condensate that is ice (0.0 to 1.0)
       real,    intent(in)  :: cnvfrc               ! Convective fraction diagnostic (CAPE-derived)
       real,    intent(in)  :: srf_type             ! Surface type flag
       logical, intent(in)  :: needs_preexisting    ! Does deposition strictly require existing ice?
 
       ! --- Internal Variables ---
-      real :: q_tot_ice, q_tot_liq, q_tot_mass, f_mass_ice, n_ice_active
+      real :: q_tot_ice
       real :: t_celsius, dq_rate
       real :: qv_inc, qs_liq, qs_ice, dq_sat_liq, dq_sat_ice
       real :: diff, den_air, den_ice, lh_corr
       real :: d_crystal, t_eff_inv, aux, dep_rate
-      real :: dq_ice_rate, dq_liq_rate
+      real :: dq_ice_rate, dq_liq_rate, env_frac
 
       ! =======================================================================
       ! PHASE 1: Initialization & Temperature Bounds
       ! =======================================================================
       t_celsius = t_env - MAPL_TICE
-      dq_rate   = dq_tot / dt       ! Convert total mass change to a rate
+      f_ice = 0.0
+      if (dt <= 0.0) return
+      dq_rate = dq_tot / dt ! Grid-mean condensate rate
+      env_frac = max(1.0-cld_frac_cn, 0.0)
 
-      ! Combine resolved and parameterized masses to get a bulk view of the grid box BEFORZE CONDENSATION
+      ! Combine resolved and anvil ice for the bulk deposition timescale.
       q_tot_ice  = q_ice_ls + q_ice_cn
-      q_tot_liq  = q_liq_ls + q_liq_cn
-      q_tot_mass = q_tot_ice + q_tot_liq
-
-      ! Calculate active ice crystal number concentration. SHOUD NOT BE DONE
-      ! (n_ice is total. We scale it by the liquid mass fraction to estimate 
-      !
-      !f_mass_ice = 0.0
-      !if (q_tot_mass > 0.0) f_mass_ice = q_tot_ice / q_tot_mass
-      !n_ice_active = (1.0 - f_mass_ice) * n_ice S
-
-
 
       ! Handle completely glaciated or completely liquid regimes immediately
       if (t_env > MAPL_TICE) then        ! Pure liquid cloud
          f_ice = 0.0
          return
-      elseif (t_env < MAPL_TICE-T_HOM) then    ! Pure ice cloud
+      elseif (t_env < THOM) then    ! Pure ice cloud
          f_ice = 1.0
          return
       end if
@@ -6366,7 +6395,7 @@ end subroutine hystpdf_2M
       ! =======================================================================
       f_ice = 0.0
       
-      ! If no resolved ice exists, check if we are allowed to spontaneously nucleate
+      ! If no ice exists, check whether diagnostic nucleation is allowed.
       if (q_tot_ice <= 0.0) then
          if (needs_preexisting) then
             ! Explicit microphysics handles nucleation; no deposition growth allowed here
@@ -6383,7 +6412,7 @@ end subroutine hystpdf_2M
       qs_ice = GEOS_QsatICE(t_env, pl*100.0, DQ=dq_sat_ice)
       
       ! Limit available vapor to liquid saturation (droplets cap the vapor pressure)
-      qv_inc = min(qv, qs_liq) 
+      qv_inc = min(max(qv,0.0), qs_liq) 
 
       ! Diffusivity of water vapor in air (Seinfeld and Pandis 2006)
       diff    = (0.211 * 1013.25 / (pl + 0.1)) * (((t_env + 0.1) / MAPL_TICE)**1.94) * 1e-4
@@ -6394,20 +6423,19 @@ end subroutine hystpdf_2M
       ! Estimate ice crystal diameter (assumes a monodisperse size distribution) 
       !USE ALL ICE to be more consistent with the MuPhys.  
       if ((n_ice > 1.0) .and. (q_tot_ice > 1.0e-10)) then
-         d_crystal = max((q_tot_ice / (n_ice * den_ice * MAPL_PI))**(0.333), 20.0e-6)
+         d_crystal = max((6.0*q_tot_ice / (n_ice * den_ice * MAPL_PI))**(1.0/3.0), 20.0e-6)
       else
          d_crystal = 20.0e-6
       end if
 
-      ! Deposition time scale inverse (1/Tau)
-      t_eff_inv = n_ice * den_air * 2.0 * MAPL_PI * diff * d_crystal / lh_corr
+      ! Retain the bulk grid-mean ice population as the effective deposition seed.
+      t_eff_inv = max(n_ice,0.0) * den_air * 2.0 * MAPL_PI * diff * d_crystal / lh_corr
 
-      ! Calculate final deposition rate using analytical integration of the relaxation equation
-      ! Even though we calculate only LS deposition, ice can grow on any existing icce, including CN, However only use all ice for dep rate time scale.
+      ! Map environmental vapor relaxation to a grid-mean mass rate.
       dep_rate = 0.0
       if ((t_eff_inv > 0.0) .and. (q_tot_ice > 1.0e-10)) then
          aux      = max(min(dt * t_eff_inv, 20.0), 0.0)
-         dep_rate = (qv_inc - qs_ice) * (1.0 - exp(-aux)) / dt
+         dep_rate = env_frac*(qv_inc - qs_ice) * (1.0 - exp(-aux)) / dt
       end if
       
       ! Ice can sublime, but only up to the amount of existing resolved ice
@@ -6423,9 +6451,8 @@ end subroutine hystpdf_2M
       if (dq_rate >= 0.0) then  
          ! --- NET CONDENSATION ---
          if (dep_rate > 0.0) then
-            ! Ice grows by deposition. It can consume the new condensate (dq_rate) 
-            ! PLUS the evaporation of existing resolved liquid (q_liq_ls/dt).
-            dq_ice_rate = min(dep_rate, dq_rate + (q_liq_ls / dt))
+            ! This operator partitions net condensation; MG handles phase transfer.
+            dq_ice_rate = min(dep_rate, dq_rate)
             dq_liq_rate = dq_rate - dq_ice_rate
          else
             ! Deposition is negative/zero; PDF allows condensation in subsaturated conditions
@@ -6448,6 +6475,134 @@ end subroutine hystpdf_2M
 
    end subroutine WBF_Partition
 
+
+
+
+! Diagnose mean and subgrid ice supersaturation without changing the model state.
+! MODE=0 uses grid-mean RH; MODE=1 uses the double-Gaussian PDF (PDFSHAPE=6).
+! RHI_MEAN is QV/qsat_ice; ISSR is the environmental supersaturated fraction.
+! ISSRCLR approximates clear-sky ISSR between ice and water saturation.
+! CONTRAIL is ISSRCLR below 233.15 K, not a Schmidt-Appleman calculation.
+! PL is hPa, TE is K, water mixing ratios are kg/kg; outputs are dimensionless.
+subroutine Contrail_Potential( MODE, PDFSHAPE, PL, QV, QLLS, QILS, TE, CLCN, &
+                              WHL, WQT, HL2, QT2, W3, W2bar, QT3, HL3, PDF_A, &
+                              RHI_MEAN, ISSR, ISSRCLR, CONTRAIL )
+
+   implicit none
+
+   integer, intent(in) :: MODE, PDFSHAPE
+   real, intent(in) :: PL, QV, QLLS, QILS, TE, CLCN
+   real, intent(in) :: WHL, WQT, HL2, QT2, W3, W2bar, QT3, HL3, PDF_A
+
+   real, intent(out) :: RHI_MEAN, ISSR, ISSRCLR, CONTRAIL
+
+   real :: qsat_ice, qsat_liq, qsat_ref, dqsat_liq
+   real :: env_frac, qt_env, exner, dqsat_ice
+
+   real :: beta, rwqt, rwhl, rhlqt
+   real :: t1, t2, sigt1, sigt2
+   real :: q1, q2, sigmaqt1, sigmaqt2
+   real :: w1, w2, sigw1, sigw2
+
+   real :: weight2, prob_ice, prob_liq
+   real, parameter :: T_CONTRAIL_SCREEN = 233.15
+
+   ! Initialize all diagnostics.
+   RHI_MEAN = 0.0
+   ISSR     = 0.0
+   ISSRCLR  = 0.0
+   CONTRAIL = 0.0
+
+   if (PL <= 0.0 .or. TE <= 100.0) return
+
+   ! GEOS_QsatICE takes pressure in Pa.
+   qsat_ice = GEOS_QsatICE(TE, PL*100.0)
+   if (qsat_ice <= 0.0) return
+   RHI_MEAN = max(0.0, QV)/qsat_ice
+
+   ! Exclude parameterized convective cloud fraction.
+   env_frac = max(0.0, 1.0 - min(1.0, max(0.0, CLCN)))
+   if (env_frac <= 1.e-8) return
+
+   dqsat_liq = GEOS_DQSAT(TE, PL, QSAT=qsat_ref)
+   qsat_liq = qsat_ref
+
+   ! Fall back to grid-mean mode for other PDF shapes.
+   if (MODE == 0 .or. PDFSHAPE /= 6) then
+
+      if (RHI_MEAN > 1.0) ISSR = env_frac
+
+      if (RHI_MEAN > 1.0 .and. QV < qsat_liq) then
+         ISSRCLR = env_frac
+      end if
+
+   else
+
+      ! Use the environmental total-water PDF, as in hystpdf_2M.
+      qt_env = (QV - CLCN*qsat_ref + QLLS + QILS)/env_frac
+
+      call precalc_dblgss( PDF_A, WQT, WHL, TE, HL2, HL3, QT2, QT3, &
+                           W2bar, W3, beta, rwqt, rwhl, rhlqt, &
+                           t1, t2, sigt1, sigt2, &
+                           q1, q2, sigmaqt1, sigmaqt2, &
+                           w1, w2, sigw1, sigw2 )
+
+      weight2 = min(1.0, max(0.0, PDF_A))
+      exner = (PL/1000.0)**MAPL_KAPPA
+
+      dqsat_ice = (GEOS_QsatICE(TE+0.1, PL*100.0) - &
+                   GEOS_QsatICE(TE-0.1, PL*100.0))/0.2
+
+      ! Integrate the two Gaussian tails above ice saturation.
+      prob_ice = (1.0-weight2)*gaussian_tail( &
+                      qt_env+q1, sigmaqt1, exner*t1, exner*sigt1, &
+                      qsat_ice, dqsat_ice, rhlqt) &
+               + weight2*gaussian_tail( &
+                      qt_env+q2, sigmaqt2, exner*t2, exner*sigt2, &
+                      qsat_ice, dqsat_ice, rhlqt)
+
+      ! Subtract the tail above liquid saturation for the clear-air proxy.
+      prob_liq = (1.0-weight2)*gaussian_tail( &
+                      qt_env+q1, sigmaqt1, exner*t1, exner*sigt1, &
+                      qsat_liq, dqsat_liq, rhlqt) &
+               + weight2*gaussian_tail( &
+                      qt_env+q2, sigmaqt2, exner*t2, exner*sigt2, &
+                      qsat_liq, dqsat_liq, rhlqt)
+
+      ISSR    = env_frac*max(0.0, min(1.0, prob_ice))
+      ISSRCLR = env_frac*max(0.0, min(1.0, prob_ice-prob_liq))
+
+   end if
+
+   ! Cold-air persistence proxy only; aircraft exhaust is not represented.
+   if (TE < T_CONTRAIL_SCREEN) CONTRAIL = ISSRCLR
+
+contains
+
+   ! Gaussian exceedance with correlated temperature and water fluctuations.
+   real function gaussian_tail(qmean, sigma_q, tpert, sigma_t, &
+                               qsat, dqsat_dt, corr_qt) result(prob)
+
+      real, intent(in) :: qmean, sigma_q, tpert, sigma_t
+      real, intent(in) :: qsat, dqsat_dt, corr_qt
+      real :: width, threshold, corr
+      real, parameter :: SQRT_TWO = 1.41421356237
+
+      corr = max(-0.999, min(0.999, corr_qt))
+      width = sqrt(max(0.0, sigma_q**2 + (dqsat_dt*sigma_t)**2 - &
+                           2.0*corr*sigma_q*dqsat_dt*sigma_t))
+      threshold = qsat + dqsat_dt*tpert
+
+      if (width <= 1.e-12) then
+         prob = 0.0
+         if (qmean > threshold) prob = 1.0
+      else
+         prob = 0.5*erfc((threshold-qmean)/(SQRT_TWO*width))
+      end if
+
+   end function gaussian_tail
+
+end subroutine Contrail_Potential
 
 subroutine Pfreezing( &
       ALPHA, PDFSHAPE, PL, QV, QLLS, QILS, TE, CLCN, &
@@ -6743,8 +6898,8 @@ subroutine ANVIL_EVAP_SUBL3( &
    real, intent(inout) :: QI
    real, intent(inout) :: F
 
-   real, intent(in   ) :: NL
-   real, intent(in   ) :: NI
+   real, intent(in   ) :: NL ! Anvil in-cloud number (m-3)
+   real, intent(in   ) :: NI ! Anvil in-cloud number (m-3)
    real, intent(in   ) :: CNV_FRC
 
    !-------------------------------------------------------------------
@@ -7146,7 +7301,7 @@ end subroutine ANVIL_EVAP_SUBL3
                DBZ_TOP=MAPL_UNDEF
                DO J=1,JM ; DO I=1,IM
                   DO L=LM,1,-1
-                     if (ZLE0(i,j,l) >= 25000.) cycle
+                     if (ZLE0(i,j,l) >= 25000.) continue
                      if (DBZ3D(i,j,l) >= 18.5 ) then
                          DBZ_TOP(I,J) = ZLE0(I,J,L)
                          exit
@@ -7159,7 +7314,7 @@ end subroutine ANVIL_EVAP_SUBL3
                DBZ_M10C=MAPL_UNDEF
                DO J=1,JM ; DO I=1,IM
                   DO L=LM,1,-1
-                     if (ZLE0(i,j,l) >= 25000.) cycle
+                     if (ZLE0(i,j,l) >= 25000.) continue
                      if (T(i,j,l) <= MAPL_TICE-10.0) then
                          DBZ_M10C(I,J) = DBZ3D(I,J,L)
                          exit

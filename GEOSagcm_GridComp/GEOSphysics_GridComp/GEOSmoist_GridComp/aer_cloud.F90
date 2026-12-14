@@ -13,8 +13,8 @@
 
       implicit none
       private
-      
-      integer, parameter :: nsmx_par = 20 !maximum number of modes allowed
+     
+      integer, parameter :: nsmx_par = 20 !maximum number of modes allowed    
       integer, parameter :: npgauss  = 10
 
       ! Storage of aerosol properties for activation
@@ -41,6 +41,7 @@
       public :: estimate_qcvar
       public :: Wneuralnet
       public :: Wnet_sym
+      public :: taper_sigmaw
 
       public :: AerPropsNew, AeroPropsNew
 
@@ -108,14 +109,14 @@
        grav_ice, pi_ice ,alfa_ice, beta_ice, shom_ice, koft_ice, &
        dliq_ice, normv_ice, g1_ice, g2_ice, gdoin_ice, z_ice, doin_ice, & 
        vmin_ice, vmax_ice, miuv_ice, sigmav_ice, smax_ice, &
-       norg_ice, sigorg_ice, dorg_ice, dbc_ice, sigbc_ice, S_CCN(3) 
+       norg_ice, sigorg_ice, dorg_ice, S_CCN(3) 
      
      
         real*8:: lambda_ice, kdust_ice, kbc_ice, shdust_ice, & 
      	  shbc_ice, effdust_ice, effbc_ice, del1dust_ice, si0dust_ice, &
-     	  del1bc_ice, si0bc_ice, nbc_ice, mdust_ice, mbc_ice, &
+     	  del1bc_ice, si0bc_ice, mdust_ice, mbc_ice, &
 	  sc_ice, Nhet_dep, ndust_imm, ndust_dep, &
-	  acorr_dust, acorr_bc, DGh_ice, areabc_ice  
+	  acorr_dust, acorr_bc, DGh_ice  
 	  
 	 integer :: nmodes  !number of lognormal aerosol modes
 	 
@@ -126,14 +127,17 @@
 		         Dact_imm, vw_ice, rsc_ice, fdrop_dust, fdrop_bc, fcoa_dust, &
 		 Tmin_ice, Pmin_ice, Thom !new2    
      
-       real*8, allocatable, dimension(:) :: ndust_ice, sigdust_ice, ddust_ice, areadust_ice 
+       real*8, allocatable, dimension(:) :: ndust_ice, sigdust_ice, ddust_ice, areadust_ice
+       real*8, allocatable :: nbc_ice(:), dbc_ice(:), sigbc_ice(:), areabc_ice(:)
+       real*8, parameter :: li_dust = 0.05d0, li_bc = 0.01d0 ! Li et al. (2026) 
        
        real*8 :: D_preex, N_preex, one_over_tao_preex, Ssv, qc, Vdrop, P_ice, T_ice !Patch 3/9/12 DONIF
        
        real*4 :: dH1smooth
 
-         integer :: typeofspec_ice, nbindust_ice, imme_typ, act_param
-	 logical :: purehet_ice, purehom_ice, Drop_mediated, is_gocart
+         integer :: typeofspec_ice, nbindust_ice, nbinbc_ice, imme_typ, act_param
+	 logical :: purehet_ice, purehom_ice, Drop_mediated
+       logical :: is_gocart = .false.
       real*8 :: hetfracice_dust , hetfracice_org, hetfracice_bc 
 
 !==================================================================
@@ -179,8 +183,8 @@
       DATA vs_ice /1.0e13/     !Vibration frequency (1/s)
       DATA sigIV_ice /106.e-3/ ! Ice Surface tension J m-2 PK97 page 147
       DATA sigIW_ice /22.35e-3/ !Default interfacial tension J m-2 Barahona 2012 in prep 
-      DATA Tmin_ice /185.d0/     ! Min freezing T (K) for prop correlations
-      DATA Pmin_ice /100.0d0/     ! Minimum pressure (Pa)
+      DATA Tmin_ice /200.d0/     ! Min freezing T (K) for prop correlations
+      DATA Pmin_ice /50.0d0/     ! Minimum pressure (Pa)
       DATA Thom /236.0d0/   !Homogeneous freezing T (K)
       
       DATA S_CCN /.001, 0.002, 0.01/ !CCN at supersaturation diagnostics 
@@ -281,6 +285,7 @@
       !variables for ice        
       real*8 :: nhet, nice, smaxice, nlim, air_den, &
                 frac, norg, nbc, nhom, dorg, dbc, kappa, INimm, dINimm, aux
+      real*8 :: dust_fraction(nmodes), bc_fraction(nmodes)
       LOGICAL :: mask(nmodes)
      
     !=============inputs local copy================
@@ -438,11 +443,8 @@
 ! ==========================================================================================
 !==========================  Ice crystal nucleation parameterization  ======================      
 ! ==========================================================================================      
-    dbc_ice =1.0e-9
-    nbc_ice =zero_par
     norg_ice =zero_par
     dorg_ice =1.0e-9
-    sigbc_ice = zero_par
     sigorg_ice = zero_par
     ddry_ice = 1.0e-9
     np_ice =  zero_par
@@ -475,63 +477,44 @@
       seasalt_conc =   nseasalt_ice          
       so4_conc =   np_ice - nseasalt_ice      
  
-  	!dust 
- 
-    !get dust from input structure
-     
-    mask = (fdust_in > 0.0)
+    ! Dust and BC: identical mass-fraction scaling for immersion and deposition.
+    ! Area is volume-based (constant specific area), so scaling is linear.
+    dust_fraction = min(max(dble(fdust_in),0d0),1d0)
+    bc_fraction   = min(max(dble(fbc_in),0d0),1d0)
+
+    mask = (dust_fraction > 0.01d0)
     nbindust_ice = COUNT(mask)
+    allocate(ndust_ice(nbindust_ice), ddust_ice(nbindust_ice), &
+             sigdust_ice(nbindust_ice), areadust_ice(nbindust_ice))
+    ddust_ice = PACK(dpg_par,mask)
+    sigdust_ice = max(PACK(sig_par,mask),1d-6)
+    ndust_ice = max(PACK(dble(num_in),mask),0d0)*air_den * &
+                PACK(dust_fraction,mask)*hetfracice_dust
+    dust_conc = sum(ndust_ice)
+    areadust_ice = 0.52d0*acorr_dust*ddust_ice**3 * &
+                   exp(4.5d0*sigdust_ice**2)*PACK(dust_fraction,mask)
 
-    if (nbindust_ice .gt. 0) then
-        allocate(ndust_ice(nbindust_ice))
-        allocate(sigdust_ice(nbindust_ice))
-        allocate(ddust_ice(nbindust_ice))
-        allocate(areadust_ice(nbindust_ice))
-
-        ddust_ice=PACK(dpg_in, mask)   
-        ndust_ice=PACK(num_in, mask)*air_den*hetfracice_dust
-        sigdust_ice=PACK(sg_in, mask)
-        dust_conc = sum(ndust_ice)*air_den
-
-        DO index =1,nbindust_ice                
-            ! areadust_ice(index)= ddust_ice(index)*ddust_ice(index)*pi_ice*exp(2.0*sigdust_ice(index)*sigdust_ice(index))
-            !   Assume spheres by now
-            areadust_ice(index) = ddust_ice(index)*ddust_ice(index)*ddust_ice(index)*0.52*acorr_dust* &
-            						exp(4.5*sigdust_ice(index)*sigdust_ice(index)) !Assume spheres        			
-        END DO 
-    else
-        allocate(ndust_ice(1))
-        allocate(sigdust_ice(1))
-        allocate(ddust_ice(1))
-        allocate(areadust_ice(1))
-        
-        ddust_ice=1.0e-9  
-        ndust_ice=0.
-        sigdust_ice=1.01
-        dust_conc = 0.
-        areadust_ice=1.e-18
-    end if    
-   
-  
-    !Black carbon. Only a single mode considered. Use average size and sigma
-
-    mask = (fbc_in > 0.0) 
-
-    dbc_ice=max(sum(dpg_par, MASK=mask)/max(COUNT(mask), 1), 1.e-9)       
-    sigbc_ice=max(sum(sg_in, MASK=mask)/max(COUNT(mask), 1), 1.01) 
-    ! areabc_ice =  dbc_ice*dbc_ice*pi_ice*exp(2.0*sigbc_ice*sigbc_ice)      
-    areabc_ice =  dbc_ice*dbc_ice*dbc_ice*0.52*acorr_bc*exp(4.5*sigbc_ice*sigbc_ice)      
-    bc_conc = sum(num_in, MASK=mask)*air_den  
-    nbc_ice=hetfracice_bc*bc_conc     
+    mask = (bc_fraction > 0.01d0)
+    nbinbc_ice = COUNT(mask)
+    allocate(nbc_ice(nbinbc_ice), dbc_ice(nbinbc_ice), &
+             sigbc_ice(nbinbc_ice), areabc_ice(nbinbc_ice))
+    dbc_ice = PACK(dpg_par,mask)
+    sigbc_ice = max(PACK(sig_par,mask),1d-6)
+    nbc_ice = max(PACK(dble(num_in),mask),0d0)*air_den * &
+              PACK(bc_fraction,mask)
+    bc_conc = sum(nbc_ice)
+    nbc_ice = nbc_ice*hetfracice_bc
+    areabc_ice = 0.52d0*acorr_bc*dbc_ice**3 * &
+                 exp(4.5d0*sigbc_ice**2)*PACK(bc_fraction,mask)
 
     !Soluble organics 
 
-    mask = (forg_in > 0.0) 
+    mask = (forg_in > 0.01) 
 
-    dorg_ice=max(sum(dpg_par, MASK=mask)/max(COUNT(mask), 1), 1.e-9)           
+    dorg_ice=max(sum(dpg_par*(forg_in**0.33), MASK=mask)/max(COUNT(mask), 1), 1.e-9)           
     sigorg_ice=max(sum(sg_in, MASK=mask)/max(COUNT(mask), 1), 1.01)
     org_conc = sum(num_in, MASK=mask)*air_den  
-    norg_ice=hetfracice_org*bc_conc     
+    norg_ice=hetfracice_org*org_conc     
 
 
     nhet     = zero_par
@@ -540,7 +523,8 @@
     INimm    = zero_par
     dINimm    = zero_par
     Nhet_dep = zero_par
-    antot=sum(ndust_ice)+ norg_ice+ nbc_ice+ np_ice  ! Only for ice nucleation 
+    antot=sum(ndust_ice)+ norg_ice+ sum(nbc_ice)+ np_ice  ! Only for ice nucleation 
+
 
     sigwparc=max(0.01, sigwparc) !limit sigmaW (width of the w dist.)
     sigwparc=min(5.0, sigwparc) 
@@ -560,7 +544,7 @@
        ! 2- BKG, Phillips 2007 
        ! 3- Barahona (2009) Asumme a maximum freezing fraction then scales it according to CNT
        ! 4- PDA08, using fixed size distributions.
-       ! 5- Phillips 2013. Assumes monodisperse for bc and organics 
+       ! 5- Phillips 2013. Modal BC; single organic mode 
        ! 6 - Ullrich 2017 (default) 
        purehet_ice= .FALSE.  !True supresses homogeneous nucleation      
        purehom_ice= .FALSE.   ! True supresses heterogeneous nucleation   
@@ -581,7 +565,7 @@
                 fdrop_bc    =  fd_soot   !fraction of  bc incorporated into the droplets
                 fcoa_dust   =  0.0  !fraction of dust that is coated with H2SO4 (not used right now)
 
-            	if (sum(ndust_ice)+ norg_ice+ nbc_ice .gt. 1.e2) then !only if IN are present 
+            	if (sum(ndust_ice)+ norg_ice+ sum(nbc_ice) .gt. 1.e2) then !only if IN are present 
                     !Only immersion freezing considered for mixed-phase regime)		            
                     call  INimmersion(INimm, dINimm, waux_ice,  Immersion_param) 		 
 
@@ -624,6 +608,7 @@
    ndust_depr8  = min(max(ndust_dep, zero_par), 1e10) 
 
        
+    deallocate (nbc_ice, dbc_ice, sigbc_ice, areabc_ice)
     deallocate (ndust_ice)
     deallocate (sigdust_ice)
     deallocate (ddust_ice)
@@ -987,6 +972,58 @@ subroutine Wnet_sym(sigmaw, T, P, Z, AIRD, U, V, QV, MASS, KPBL_SC)
       end function pressure_to_pa
 
 end subroutine Wnet_sym
+
+
+subroutine taper_sigmaw(sigmaw, p, w, aird, p_transition)
+   implicit none
+   real, intent(inout) :: sigmaw(:,:,:)
+   real, intent(in) :: p(:,:,:), w(:,:,:), aird(:,:,:)
+   real, intent(in), optional :: p_transition
+
+   real :: pt, u, f, prior
+   real :: wn, rn, rho_ratio, w2, aird_surf
+   integer :: i, j, k, LM
+
+   LM = size(sigmaw,3)
+   if (LM < 2) error stop "taper_sigmaw: LM must be >= 2"
+
+   pt = 100.0
+   if (present(p_transition)) pt = p_transition
+
+   do j = 1, size(sigmaw,2)
+      do i = 1, size(sigmaw,1)
+
+         aird_surf = aird(i,j,LM-1)
+         if (aird_surf <= 0.0) cycle
+
+         rn = (aird_surf - 0.6)/0.42
+
+         do k = 1, LM
+
+            if (p(i,j,k) >= 2.0*pt) cycle
+            if (aird(i,j,k) <= 0.0) cycle
+
+            ! G5NR symbolic prior.
+            wn = (w(i,j,k) - 0.0002)/0.05
+            rho_ratio = aird(i,j,k)/aird_surf
+            w2 = wn*wn
+
+            prior = (0.00060885906 + 0.071480066 / &
+                 ((rn*rn + 0.86227036) * &
+                 (0.0488052310712836*w2 + 0.84964734))) * &
+                 (rho_ratio + w2)
+
+            ! Smooth transition from prior to sigmaw.
+            u = max(0.0, min(1.0, (p(i,j,k)-pt)/pt))
+            f = u*u*(3.0-2.0*u)
+
+            sigmaw(i,j,k) = prior + f*(sigmaw(i,j,k)-prior)
+
+         end do
+      end do
+   end do
+
+end subroutine taper_sigmaw
 
 !=======================================================================
 !=======================aerosol properties utilities====================
@@ -1435,6 +1472,11 @@ end subroutine Wnet_sym
 		 
       integ2(j) = (exp(9d0/8d0*dlgsg*dlgsg)*tp_par(j)/sg_par(j))*  & 
                  (erf(orism2) - erf(orism3))
+      ! Barahona et al. (2010): inertial contribution at s_part.
+      ! activate multiplies integ2 by cf2 = A/3.
+      integ2(j) = integ2(j) + &
+           exp(9d0/8d0*dlgsg*dlgsg)*tp_par(j)/sg_par(j)/sqrt(3d0) * &
+           (1d0-erf(orism2))
 !
 ! *** calculate number of drops
 !
@@ -2593,7 +2635,7 @@ END
        !parameters used in the Monodisperse approximation 
        if (typeofspec_ice .lt. 0) then 
         	sh_ice=0.3d0  !assume freeizng threeshold
-		nin_ice=(sum(ndust_ice)+nbc_ice)*0.05d0
+		nin_ice=(sum(ndust_ice)+sum(nbc_ice))*0.05d0
        elseif (typeofspec_ice .eq. 3) then 
 	      !!============Parameters needed for CNT spectrum=========
 	       shdust_ice = 0.2d0  !maximum freezing threeshold dust only used in CNT
@@ -2780,7 +2822,8 @@ END
        
        real*8 :: alfax,    betax, gammax,   kappax, lamx, fT, ns, dns, ahet
          
-      real :: n_iw, DSh_s ,  nbc_s, dbc_s, Asolo 
+      real :: n_iw, DSh_s, Asolo
+      real :: nbc_s(nbinbc_ice), dbc_s(nbinbc_ice) 
       real, dimension  (nbindust_ice) ::  ndust_s, ddust_s    
       integer :: index, kindex, mode
       
@@ -2852,11 +2895,11 @@ END
 
 	             !soot contribution
 	             if (si .le.shbc_ice) then	 
-	               Nbc=(si/shbc_ice)*nbc_ice*effbc_ice* &
+	               Nbc=(si/shbc_ice)*sum(nbc_ice)*effbc_ice* &
                                        exp(-kbc_ice*(shbc_ice-si))
                        dNbc=Nbc*((1d0/si)+kbc_ice)
                      else
-                       Nbc=nbc_ice*effbc_ice
+                       Nbc=sum(nbc_ice)*effbc_ice
 	               dNbc=0d0
 	             end if
 
@@ -2870,7 +2913,7 @@ END
      
                 ndust_dep = Nd
      
-      case(4) !PDA2008. Allows multiple lognormal modes for dust. Single mode lognormal distributions are assumed for bc and organics
+      case(4) !PDA2008. Allows multiple lognormal modes for dust. Modal BC; single organic mode
 	
                   ! Dust
 
@@ -2912,7 +2955,7 @@ END
 	            DO index =1, nbindust_ice
 
 	                    !Dx2= ddust_ice(index)*ddust_ice(index)
-		            Dx2=ddust_ice(index)*ddust_ice(index)*ddust_ice(index)*0.52*acorr_dust !new 07/10/12
+		            Dx2=areadust_ice(index)*exp(-4.5d0*sigdust_ice(index)**2)
 
 		            frac=0.5d0*(1d0-erfapp(-log(ddust_ice(index)/0.1e-6) & !fraction above 0.1 microns
 		                   /sigdust_ice(index)/sq2_par)) !sigma_dust=log(sigma)
@@ -2944,20 +2987,17 @@ END
 	               dH=0d0
 	              end if
 
-	            frac=0.5d0*(1d0 -erfapp(-log(dbc_ice/0.1e-6) & 
-		                   /sigbc_ice/sq2_par))         !sigbc=log(sigma_bc_g)
+	            aux=((1d0/3d0)-0.06d0)*Hbc*(Nbase/0.76d0)*pi_ice/2.7d-7
+            aux2=((1d0/3d0)-0.06d0)*pi_ice/0.76d0/2.7d-7
+            do index=1,nbinbc_ice
+                frac=0.5d0*(1d0-erfapp(-log(dbc_ice(index)/0.1e-6)/sigbc_ice(index)/sq2_par))
+                Dx2=areabc_ice(index)*exp(-4.5d0*sigbc_ice(index)**2)
+                Ndaux=nbc_ice(index)*frac*(1d0-exp(-aux*Dx2))
+                Nbc=Nbc+Ndaux
+                dNbc=dNbc+(nbc_ice(index)*frac-Ndaux)*((dH*Nbase)+(Hbc*dNbase))*aux2*Dx2
+            end do
 
-	            !Dx2=dbc_ice*dbc_ice	       
-	            Dx2=dbc_ice*dbc_ice*dbc_ice*0.52*acorr_bc  !new 07/10/12
-
-	            aux=((1d0/3d0)-0.06d0)*Hbc*(Nbase/0.76d0)*pi_ice/2.7d-7 
-	            aux2=((1d0/3d0)-0.06d0)*pi_ice/0.76d0/2.7d-7
-
-	            Nbc=nbc_ice*frac*(1d0-exp(-aux*Dx2))
-	            dNbc=(nbc_ice*frac-Nbc)*((dH*Nbase)+(Hbc*dNbase))*aux2*Dx2
-
-
-	            !Organics contribution
+            !Organics contribution
 
 	            frac=0.5d0*(1d0-erfapp(-log(dorg_ice/0.1e-6) & 
 		                   /sigorg_ice/sq2_par))         !sigorg=log(sigma_org_g)
@@ -3022,7 +3062,10 @@ END
 
 
 		             if (is_gocart) then 	
-					            ndust_s = SNGL(frac_dust*ndust_ice)	
+					            ndust_s = 0.0
+                                do index=1,min(nbindust_ice,size(frac_dust))
+                                    ndust_s(index)=SNGL(frac_dust(index)*ndust_ice(index))
+                                end do	
 					            nbc_s = SNGL(frac_bc*nbc_ice) 
 					            Asolo = SNGL(0.25d0*frac_org*norg_ice*pi_par*dorg_ice*dorg_ice) !      	
 		            else
@@ -3034,12 +3077,12 @@ END
 				            ndust_s(index) = SNGL(frac*ndust_ice(index))					 	
 			            end do 	       
 
-			             frac=0.5d0*(1d0-erfapp(log(0.1e-6/dbc_ice) & !fraction above 0.1 microns
-					                   /sigbc_ice/sq2_par))	
+			             do index=1,nbinbc_ice
+                                 frac=0.5d0*(1d0-erfapp(log(0.1e-6/dbc_ice(index))/sigbc_ice(index)/sq2_par))
+                                 nbc_s(index)=SNGL(frac*nbc_ice(index))
+                             end do
 
-			             nbc_s = SNGL(frac*nbc_ice)
-
-			             frac=0.5d0*(1d0-erfapp(log(0.1e-6/dorg_ice) & 
+                             frac=0.5d0*(1d0-erfapp(log(0.1e-6/dorg_ice) & 
 				                   /sigorg_ice/sq2_par))*0.25d0     !!sigorg=log(sigma_org_g) !20-30% of organics are soluble (Saxena and HIdeelman 1996). 
 
 			            Asolo = SNGL(frac*norg_ice*pi_par*dorg_ice*dorg_ice) !
@@ -3052,7 +3095,7 @@ END
 
         		             call       EMPIRICAL_PARAM_PHILLIPS(SNGL(Si_), SNGL(SIW), SNGL(SW), &
 		        		            (/ddust_s/), (/ndust_s/), size(ndust_s), &
-					            (/dbc_s/), (/nbc_s/), size((/nbc_s/)), &
+					            dbc_s, nbc_s, size(nbc_s), &
 					            (/SNGL(D_grid_bio)/), (/SNGL(n_grid_bio)/), size((/n_grid_bio/)), Asolo, &			
 					            n_iw, DSh_s)
 
@@ -3079,13 +3122,17 @@ END
          Nd = 0.0
          dNd  = 0.0
          
-             DO index =1, nbindust_ice	
-                  ahet = areadust_ice(index)	
-                  aux =exp(-ahet*ns)           
-				  Nd = ndust_ice(index)*(1.0-aux) + Nd                                   
-                  dNd =   ndust_ice(index)*aux*dns*ahet + dNd                                                               					 	
-		    end do 	       
-                        
+         if (T_ice <= Thom) then
+             ns = li_dust*ns
+             dns = li_dust*dns
+         end if
+         do index=1,nbindust_ice
+             ahet=areadust_ice(index)
+             aux=exp(-ahet*ns)
+             Nd=Nd+ndust_ice(index)*(1d0-aux)
+             dNd=dNd+ndust_ice(index)*aux*dns*ahet
+         end do
+
               ! Soot           
          alfax =46.021
          betax = 0.011
@@ -3097,13 +3144,17 @@ END
          fT = (cos(betax*(T_ice -gammax))**2.0)*aux
          ns=exp(alfax*(six**0.25)*fT)
          dns= 0.25*alfax*fT*(six**(-0.75))*ns
-         ahet =areabc_ice
-         
-                  aux =exp(-ahet*ns) 	           
-				  Nbc = nbc_ice*(1.0-aux) 
-                  dNbc =   nbc_ice*aux*dns*ahet                                                              					 	
-                 
-                 
+         if (T_ice <= Thom) then
+             ns = li_bc*ns
+             dns = li_bc*dns
+         end if
+         do index=1,nbinbc_ice
+             ahet=areabc_ice(index)
+             aux=exp(-ahet*ns)
+             Nbc=Nbc+nbc_ice(index)*(1d0-aux)
+             dNbc=dNbc+nbc_ice(index)*aux*dns*ahet
+         end do
+
                  N=Nd+Nbc
                  ndust_dep = Nd
                  Nhet_dep = N !SAve it as deposition
@@ -3153,6 +3204,7 @@ END
       
       real*8, dimension(3) :: sig_array, the_array, frac_array 		 
       integer              :: index, kindex, mode, typeofspec_immersion
+       real*8 :: nbc_saved(nbinbc_ice)
       
       if (T_ice .lt. Thom) then 
           INconc  = zero_par
@@ -3208,7 +3260,10 @@ END
         case (:5)
           
         
-          call      Het_freezing(Nd, dNd, Sx, typeofspec_immersion) 
+          nbc_saved = nbc_ice
+          nbc_ice = nbc_ice*fdrop_bc
+          call      Het_freezing(Nd, dNd, Sx, typeofspec_immersion)
+          nbc_ice = nbc_saved 
           ndust_imm = ndust_dep
           dNd =         dNd*coolr
           
@@ -3232,9 +3287,13 @@ END
                     ndust_imm = Nd	   
                 ! soot    
 
-                    ahet=areabc_ice  
-                    Nbc=nbc_ice*(1.0-exp(-nssoot*ahet))*fdrop_bc
-                    dNbc= nbc_ice*exp(-nssoot*ahet)*fdrop_bc*dnss*coolr*ahet
+                    if (fdrop_bc > 0d0) then
+                    do index=1,nbinbc_ice
+                        ahet=areabc_ice(index)
+                        Nbc=Nbc+nbc_ice(index)*(1d0-exp(-nssoot*ahet))*fdrop_bc
+                        dNbc=dNbc+nbc_ice(index)*exp(-nssoot*ahet)*fdrop_bc*dnss*coolr*ahet
+                    end do
+                end if
                     
                     
 
@@ -3259,9 +3318,13 @@ END
                 dNd=dNaux*fdrop_dust	   
             ! soot    
 
-                ahet=areabc_ice  
-                Nbc=nbc_ice*(1.0-exp(-nssoot*ahet))*fdrop_bc
-                dNbc= nbc_ice*exp(-nssoot*ahet)*fdrop_bc*dnss*coolr*ahet
+                if (fdrop_bc > 0d0) then
+                    do index=1,nbinbc_ice
+                        ahet=areabc_ice(index)
+                        Nbc=Nbc+nbc_ice(index)*(1d0-exp(-nssoot*ahet))*fdrop_bc
+                        dNbc=dNbc+nbc_ice(index)*exp(-nssoot*ahet)*fdrop_bc*dnss*coolr*ahet
+                    end do
+                end if
                 ndust_imm = Nd
 
 	    case (8) ! DeMott 2010
@@ -3269,7 +3332,7 @@ END
         
                      n05 = 0.0
                      ndust05 = 0.0                       
-			            DO index =1, nmodes	 
+			            DO index =1, nmd_par	 
 				            frac=0.5d0*(1d0-erfapp(log(0.5e-6/dpg_par(index)) & !fraction above 0.5 microns
 					                   /sig_par(index)/sq2_par))
 				             n05  = frac*tp_par(index) + n05					 	
@@ -3568,14 +3631,15 @@ P_SAT =SNGL(P_ice)
 					dn_in_soot = 0.
 					do ij = 1, ijstop_soot
 					   
-					    if (nbc_ice .gt. 0.0) then 
- 					      ahet_aux =  areabc_ice
+					    if (nbc_ice(ij) .gt. 0.0) then 
+ 					      ahet_aux =  areabc_ice(ij)
                           else
                           ahet_aux = 0.0
                          end if 
                      
                      				
-						naux = (1. - exp(-mu))*n_grid_soot(ij)
+						mu = n_in*ALPHA_SOOT*H_frac_soot*ahet_aux/BASE_SOOT_PHILIC_OMEGA
+                        naux = (1. - exp(-mu))*n_grid_soot(ij)
 						n_in_soot = n_in_soot + naux 
 						dn_in_soot = max(mu*(n_grid_soot(ij)-naux)*(dnaux+dH_frac_soot), 0.0) + dn_in_soot							
 						
@@ -3661,8 +3725,8 @@ P_SAT =SNGL(P_ice)
 					dn_in_soot = 0.0
 					do ij = 1, ijstop_soot
 						
-					   if (nbc_ice .gt. 0.0) then 
- 					      ahet_aux =  areabc_ice
+					   if (nbc_ice(ij) .gt. 0.0) then 
+ 					      ahet_aux =  areabc_ice(ij)
                           else
                           ahet_aux = 0.0
                      end if 
@@ -3808,43 +3872,60 @@ return
 end function 
 
 
+
 subroutine make_cnv_detrain_number_tendencies(                    &
-     DNDCNV, DNICNV,                                              &
+     DNDCNV, DNICNV,                                             &
      USE_CUP_2M_MOISTURE,                                         &
-     DQLDT_DC, DQIDT_DC, MFD_SC,                                  &
-     CNVFICE,                                                     &
+     DQLDT_DC, DQIDT_DC, MFD_SC, EDMF_MFD,                        &
+     CNVFICE,                                                    &
      CDNC_NUC, KPBL_SC, iMASS, ZL0,                               &
      QNcnvfac, DROPSZCNV, ICESZCNV_SC,                            &
-     min_RI, max_RI )
+     min_RI, max_RI,                                             &
+     SC_ND_ALPHA, SC_ND_EPS,                                     &
+     SC_RL_NUM, SC_RI_NUM )
 
    implicit none
 
-   !-----------------------------------------------------------------------
+   !--------------------------------------------------------------------
    ! Purpose:
-   !   Build convective detrained number tendencies:
    !
-   !      DNDCNV : cloud droplet number tendency, #/kg/s
-   !      DNICNV : cloud ice number tendency,     #/kg/s
+   ! Build convective detrained number tendencies:
+   !
+   !   DNDCNV : cloud droplet number tendency [#/kg/s]
+   !   DNICNV : cloud ice number tendency     [#/kg/s]
+   !
+   ! Sources:
+   !
+   !   1. Deep convection (GF or GF2M).
+   !   2. Conventional shallow convection.
+   !   3. SHOC-EDMF convection.
+   !
+   ! Shallow number closure:
+   !
+   !   Nsc = alpha * Nbase * exp(-epsilon * dz)
+   !
+   !   Nd tendency = Nsc * (1-fice) * MFD / MASS
+   !
+   !   Ni tendency = Nsc * fice * (ml/mi) * MFD / MASS
    !
    ! Assumed units:
+   !
    !   DQLDT_DC, DQIDT_DC : kg/kg/s
    !   DNDCNV, DNICNV     : #/kg/s
    !   CDNC_NUC           : #/kg
-   !   MFD_SC             : kg/m2/s
+   !   MFD_SC, EDMF_MFD   : kg/m2/s
    !   iMASS              : m2/kg
+   !   ZL0                : m
+   !   SC_ND_ALPHA        : dimensionless
+   !   SC_ND_EPS          : 1/m
+   !   SC_RL_NUM          : m
+   !   SC_RI_NUM          : m
    !
-   ! Therefore:
-   !   MFD_SC*iMASS       : 1/s
-   !   CDNC_NUC*MFD_SC*iMASS : #/kg/s
+   ! No condensate-based number constraints are applied here.
+   ! Those constraints are applied externally using QLCN,
+   ! QICN and CLCN.
    !
-   !
-   ! In USE_CUP_2M_MOISTURE mode:
-   !   DNDCNV/DNICNV are assumed to already contain the deep 2M source.
-   !   This routine only clips them nonnegative and adds shallow source.
-   !
-   ! In non-2M mode:
-   !   This routine diagnoses deep source from DQLDT_DC/DQIDT_DC.
-   !-----------------------------------------------------------------------
+   !--------------------------------------------------------------------
 
    logical, intent(in) :: USE_CUP_2M_MOISTURE
 
@@ -3854,9 +3935,10 @@ subroutine make_cnv_detrain_number_tendencies(                    &
    real, pointer, optional, intent(in) :: DQLDT_DC(:,:,:)
    real, pointer, optional, intent(in) :: DQIDT_DC(:,:,:)
    real, pointer, optional, intent(in) :: MFD_SC(:,:,:)
-  
+   real, pointer, optional, intent(in) :: EDMF_MFD(:,:,:)
+
    real, intent(in) :: CNVFICE(:,:,:)
-  
+
    real, intent(in) :: CDNC_NUC(:,:,:)
    real, intent(in) :: KPBL_SC(:,:)
    real, intent(in) :: iMASS(:,:,:)
@@ -3868,6 +3950,16 @@ subroutine make_cnv_detrain_number_tendencies(                    &
    real, intent(in) :: min_RI
    real, intent(in) :: max_RI
 
+   ! Shallow convective number closure parameters.
+   real, intent(in) :: SC_ND_ALPHA
+   real, intent(in) :: SC_ND_EPS
+   real, intent(in) :: SC_RL_NUM
+   real, intent(in) :: SC_RI_NUM
+
+   ! Particle material densities [kg/m3].
+   real, parameter :: RHO_L = 1000.0
+   real, parameter :: RHO_I = 917.0
+
    integer :: I, J, K
    integer :: IM, JM, LM
    integer :: KSC
@@ -3875,15 +3967,33 @@ subroutine make_cnv_detrain_number_tendencies(                    &
    real :: zkm
    real :: rice
    real :: ice_size3
+
    real :: shallow_src
+   real :: shallow_mfd
+   real :: fice
+
+   real :: nd_base
+   real :: nd_sc
+   real :: dz_sc
+   real :: f_ret
+
+   real :: alpha_sc
+   real :: epsilon_sc
+   real :: rl_sc
+   real :: ri_sc
+   real :: ice_num_ratio
+
+   logical :: has_sc, has_edmf
 
    IM = size(DNDCNV, 1)
    JM = size(DNDCNV, 2)
    LM = size(DNDCNV, 3)
 
-   !-----------------------------------------------------------------------
-   ! 1. Deep convective contribution
-   !-----------------------------------------------------------------------
+   !--------------------------------------------------------------------
+   ! 1. Deep convective contribution.
+   !
+   !    Preserve the original deep convection logic.
+   !--------------------------------------------------------------------
 
    if (.not. USE_CUP_2M_MOISTURE) then
 
@@ -3893,8 +4003,10 @@ subroutine make_cnv_detrain_number_tendencies(                    &
       ! Liquid number from deep convective liquid mass tendency.
       if (present(DQLDT_DC)) then
          if (associated(DQLDT_DC)) then
-            DNDCNV = max( DQLDT_DC * QNcnvfac /                    &
+
+            DNDCNV = max( DQLDT_DC * QNcnvfac /                  &
                          (DROPSZCNV*DROPSZCNV*DROPSZCNV), 0.0 )
+
          endif
       endif
 
@@ -3908,17 +4020,18 @@ subroutine make_cnv_detrain_number_tendencies(                    &
 
                      zkm = ZL0(I,J,K)/1000.0
 
-                     ! Estimated effective ice radius from Van Diedenhoven-like fit.
-                     rice = (0.3667*zkm*zkm - 12.014*zkm + 113.86)  &
-                            * 1.0e-6 * ICESZCNV_SC
+                     ! Estimated effective ice radius.
+                     rice = (0.3667*zkm*zkm                      &
+                           - 12.014*zkm + 113.86)                &
+                           * 1.0e-6 * ICESZCNV_SC
 
                      rice = min(max(rice, min_RI), max_RI)
 
                      ice_size3 = max(rice*rice*rice, tiny(1.0))
 
-                     DNICNV(I,J,K) = max( DQIDT_DC(I,J,K)           &
-                                          * QNcnvfac / ice_size3,   &
-                                          0.0 )
+                     DNICNV(I,J,K) = max(                        &
+                          DQIDT_DC(I,J,K)                        &
+                          * QNcnvfac / ice_size3, 0.0 )
 
                   enddo
                enddo
@@ -3927,49 +4040,126 @@ subroutine make_cnv_detrain_number_tendencies(                    &
          endif
       endif
 
-         else
+   else
 
-      ! In 2M mode, deep DNDCNV/DNICNV should already be set upstream.
+      ! In GF2M mode, deep number tendencies are set upstream.
       DNDCNV = max(DNDCNV, 0.0)
       DNICNV = max(DNICNV, 0.0)
-     
+
    endif
-      
-   !-----------------------------------------------------------------------
-   ! 2. Shallow convective contribution
-   !-----------------------------------------------------------------------
-      
+
+   !--------------------------------------------------------------------
+   ! 2. Determine available shallow mass-flux components.
+   !--------------------------------------------------------------------
+
+   has_sc   = .false.
+   has_edmf = .false.
+
    if (present(MFD_SC)) then
-      if (associated(MFD_SC)) then
-    
-         do J = 1, JM
-            do I = 1, IM
-
-               KSC = min(max(NINT(KPBL_SC(I,J)), 1), LM-1)
-
-               do K = 1, LM
-
-                  shallow_src = max(CDNC_NUC(I,J,KSC), 0.0)         &
-                              * max(MFD_SC(I,J,K), 0.0)            &
-                              * iMASS(I,J,K)
-
-                  DNDCNV(I,J,K) = max(0.0, DNDCNV(I,J,K)           &
-                                     + shallow_src                 &
-                                     * (1.0 - CNVFICE(I,J,K)))
-
-                  DNICNV(I,J,K) = max(0.0, DNICNV(I,J,K)           &
-                                     + shallow_src                 &
-                                     * CNVFICE(I,J,K))
-
-               enddo
-            enddo
-         enddo
-
-      endif
+      has_sc = associated(MFD_SC)
    endif
-    
+
+   if (present(EDMF_MFD)) then
+      has_edmf = associated(EDMF_MFD)
+   endif
+
+   ! No shallow or SHOC-EDMF contribution.
+   if (.not. has_sc .and. .not. has_edmf) return
+
+   !--------------------------------------------------------------------
+   ! 3. Prepare shallow convective closure parameters.
+   !--------------------------------------------------------------------
+
+   alpha_sc   = min(max(SC_ND_ALPHA, 0.0), 1.0)
+   epsilon_sc = max(SC_ND_EPS, 0.0)
+
+   ! Protect against invalid particle radii.
+   rl_sc = max(SC_RL_NUM, 1.0e-6)
+   ri_sc = max(SC_RI_NUM, 1.0e-6)
+
+   ! Ratio of characteristic liquid and ice particle masses.
+   !
+   ! Prevent an increase in number relative to the original
+   ! mass-fraction partitioning.
+   !
+   ice_num_ratio = min(1.0,                                    &
+                       (RHO_L/RHO_I)*(rl_sc/ri_sc)**3)
+
+   !--------------------------------------------------------------------
+   ! 4. Shallow convection and SHOC-EDMF contributions.
+   !--------------------------------------------------------------------
+
+   do J = 1, JM
+      do I = 1, IM
+
+         ! Boundary-layer reference level.
+         KSC = min(max(NINT(KPBL_SC(I,J)), 1), max(1,LM-1))
+
+         ! Aerosol-dependent reference droplet number [#/kg].
+         nd_base = max(CDNC_NUC(I,J,KSC), 0.0)
+
+         do K = 1, LM
+
+            shallow_mfd = 0.0
+
+            ! Conventional shallow convection.
+            if (has_sc) then
+               shallow_mfd = shallow_mfd +                     &
+                             max(MFD_SC(I,J,K), 0.0)
+            endif
+
+            ! SHOC-EDMF convection.
+            if (has_edmf) then
+               shallow_mfd = shallow_mfd +                     &
+                             max(EDMF_MFD(I,J,K), 0.0)
+            endif
+
+            if (shallow_mfd <= 0.0) cycle
+
+            !-----------------------------------------------------------
+            ! Effective number retention during vertical transport.
+            !
+            ! epsilon = 0 recovers height-independent transport.
+            !-----------------------------------------------------------
+
+            dz_sc = max(ZL0(I,J,K) - ZL0(I,J,KSC), 0.0)
+
+            f_ret = exp(-min(epsilon_sc*dz_sc, 80.0))
+
+            ! Shallow convective number mixing ratio [#/kg].
+            nd_sc = alpha_sc * nd_base * f_ret
+
+            ! Total shallow number source [#/kg/s].
+            shallow_src = nd_sc                                &
+                        * shallow_mfd                          &
+                        * max(iMASS(I,J,K), 0.0)
+
+            ! Ice mass fraction restricted to [0,1].
+            fice = min(max(CNVFICE(I,J,K), 0.0), 1.0)
+
+            !-----------------------------------------------------------
+            ! Liquid number detrainment.
+            !-----------------------------------------------------------
+
+            DNDCNV(I,J,K) = DNDCNV(I,J,K)                       &
+                          + shallow_src * (1.0 - fice)
+
+            !-----------------------------------------------------------
+            ! Ice number detrainment.
+            !
+            ! Account for the larger characteristic ice particle
+            ! mass relative to cloud droplets.
+            !-----------------------------------------------------------
+
+            DNICNV(I,J,K) = DNICNV(I,J,K)                       &
+                          + shallow_src * fice * ice_num_ratio
+
+         enddo
+      enddo
+   enddo
+
 end subroutine make_cnv_detrain_number_tendencies
-    
+
     
 !!!!================Estimate qcvar following Xie and Zhang, JGR, 2015
     
@@ -4138,6 +4328,9 @@ end subroutine estimate_qcvar
 
 
  END MODULE aer_cloud
+
+
+
 
 
 

@@ -936,16 +936,16 @@ subroutine GF_Run (GC, IMPORT, EXPORT, CLOCK, RC)
 
                  ! Fill the exported 3D pointer if associated
                  if (ptr_is_assoc) PTR3D(I,J,L) = fQi_local
-
+                 
                  ! 2. Update DeepCu QL/QI/CF tendencies
                  DQLDT_DC(I,J,L) = (1.0 - fQi_local) * tmp_local
                  DQIDT_DC(I,J,L) = fQi_local * tmp_local
                  DQADT_DC(I,J,L) = MFD_DC(I,J,L) * SCLM_DEEP / MASS(I,J,L)
-
+                 
                  ! 3. Evap/subl and precip fluxes (kg/kg/s)
                  RSU_CN(I,J,L) = REVSU(I,J,L) * fQi_local
                  REV_CN(I,J,L) = REVSU(I,J,L) * (1.0 - fQi_local)
-
+                 
                  PFI_CN(I,J,L) = PRFIL(I,J,L) * fQi_local
                  PFL_CN(I,J,L) = PRFIL(I,J,L) * (1.0 - fQi_local)
               end do

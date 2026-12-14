@@ -83,12 +83,13 @@ module GEOS_MGB2_2M_InterfaceMod
            DUST_INFAC, ORG_INFAC, BC_INFAC, SS_INFAC, RRTMG_IRRAD, RRTMG_SORAD,&
            MTIME,MINCDNC, Immersion_param, ACC_ENH, MGB2_ACC_ENH_ICE, DT_MICRO, URSCALE, &
            CNV_GSC, CNV_BSC, MUI_CST, USE_AREA, PRECIPRAD, DROPSZCNV, ICESZCNV_SC, &
-           SED_STEP_SC, MIN_EIS, MAX_EXP, MIN_EXP, TMAXLL, MIN_ST, MAX_CNVNICE, MAX_CNVNDROP, &
-           DTST, RHC_STRAT_SCALE
+           SED_STEP_SC, MIN_EIS, MAX_EXP, MIN_EXP, TMAXLL, MIN_ST,  MIN_CNV_RL,  MIN_CNV_RI, &
+           DTST, RHC_STRAT_SCALE, PTR_WSUB, USE_OMEGA, SC_ND_ALPHA, SC_ND_EPS,                                    &
+           SC_RL_NUM, SC_RI_NUM
            
 
 
-  INTEGER :: MGB2_WSUB_OPTION, ST_OPTION, RHC_OPTION
+  INTEGER :: MGB2_WSUB_OPTION, ST_OPTION, RHC_OPTION, CONTRAIL_PDF_OPTION
   
   public :: MGB2_2M_Setup, MGB2_2M_Initialize, MGB2_2M_Run
   public :: MGVERSION
@@ -362,6 +363,7 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     !====================large scale condensation tuning/options======
       
 
+    call MAPL_GetResource( MAPL, CONTRAIL_PDF_OPTION, 'CONTRAIL_PDF_OPTION:', DEFAULT=1, RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetResource( MAPL, MGB2_PDFSHAPE   , 'PDFSHAPE:'        , DEFAULT= 6    , RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetResource( MAPL, FAC_RI          , 'FAC_RI:'          , DEFAULT= 1.   , RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetResource( MAPL, FAC_RL          , 'FAC_RL:'          , DEFAULT= 1.   , RC=STATUS); VERIFY_(STATUS)
@@ -370,7 +372,7 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     call MAPL_GetResource( MAPL, MIN_RL          , 'MIN_RL:'          , DEFAULT= 2.5e-6, RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetResource( MAPL, MAX_RL          , 'MAX_RL:'          , DEFAULT= 60.0e-6, RC=STATUS); VERIFY_(STATUS)
 
-    call MAPL_GetResource( MAPL, DO_EVAP_SUBL, 'DO_EVAP_SUBL:', DEFAULT= .FALSE., RC=STATUS); VERIFY_(STATUS)
+    call MAPL_GetResource( MAPL, DO_EVAP_SUBL, 'DO_EVAP_SUBL:', DEFAULT= .TRUE., RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetResource( MAPL, CCW_EVAP_EFF, 'CCW_EVAP_EFF:', DEFAULT= 4.e-3, RC=STATUS); VERIFY_(STATUS)
 	call MAPL_GetResource( MAPL, CCI_EVAP_EFF, 'CCI_EVAP_EFF:', DEFAULT= 4.e-3, RC=STATUS); VERIFY_(STATUS)  
     call MAPL_GetResource( MAPL, ANV_FEXP, 'ANV_FEXP:', DEFAULT= 0.5, RC=STATUS); VERIFY_(STATUS) 
@@ -392,6 +394,7 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     call MAPL_GetResource(MAPL, PRECIPRAD,     'PRECIPRAD:',    DEFAULT= 1.,  __RC__) !0 disables rad effect of precip
     
     call MAPL_GetResource(MAPL, USE_AREA,     'USE_AREA:',    DEFAULT= 1.,  __RC__) !set to zero for SCM 
+    call MAPL_GetResource(MAPL, USE_OMEGA,     'USE_OMEGA:',    DEFAULT= 0.,  __RC__) !set to 1 for SCM
     
     call MAPL_GetResource(MAPL, RRTMG_IRRAD ,  'USE_RRTMG_IRRAD:',DEFAULT=1.0,     __RC__)
     call MAPL_GetResource(MAPL, RRTMG_SORAD ,  'USE_RRTMG_SORAD:',DEFAULT=1.0,     __RC__)   
@@ -401,7 +404,7 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     
      call MAPL_GetResource(MAPL, USE_CF_GEOM_CORR, 'USE_CF_GEOM_CORR:', DEFAULT=    .TRUE. , RC=STATUS); VERIFY_(STATUS)
 
-    call MAPL_GetResource(MAPL, ST_OPTION, 'ST_OPTION:', DEFAULT= 0 ,RC=STATUS) !0 uses LTS, 1 uses EIS for CF geometric correction
+    call MAPL_GetResource(MAPL, ST_OPTION, 'ST_OPTION:', DEFAULT= 1 ,RC=STATUS) !0 uses LTS, 1 uses EIS for CF geometric correction
    
     if (ST_OPTION .gt. 0) then     
         call MAPL_GetResource(MAPL, MIN_ST, 'MIN_ST:',      DEFAULT= 7.,   __RC__) !lower LTS for morphology correction. MIN_EIS = MIN_LTS-10         
@@ -432,15 +435,15 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     call MAPL_GetResource(MAPL, MGB2_ACC_ENH_ICE, 'ACC_ENH_ICE:',   DEFAULT= 1.,    __RC__) !accretion snow-ice scaling for MG2
     
     call MAPL_GetResource(MAPL, FDROP_DUST,     'FDROP_DUST:',     DEFAULT= 0.5,    __RC__) !Fraction of dust within droplets for immersion freezing
-    call MAPL_GetResource(MAPL, FDROP_SOOT,     'FDROP_SOOT:',     DEFAULT= 0.05,   __RC__) !Fraction of soot within droplets for immersion freezing        
+    call MAPL_GetResource(MAPL, FDROP_SOOT,     'FDROP_SOOT:',     DEFAULT= 0.0,   __RC__) !Fraction of soot within droplets for immersion freezing        
     call MAPL_GetResource(MAPL, MINCDNC,        'MINCDNC:',        DEFAULT= 25.0,    __RC__) !min nucleated droplet conc. cm-3
     call MAPL_GetResource(MAPL, MTIME,          'MTIME:',          DEFAULT= -1.0,   __RC__) !Mixing time scale for aerosol within the cloud. Default is time step
     call MAPL_GetResource(MAPL, LCCIRRUS,       'LCCIRRUS:',       DEFAULT= 500.0,  __RC__) !Characteristic Length (m) of high freq gravity waves    
     call MAPL_GetResource(MAPL, QCVAR_CST,     'QCVAR_CST:',    DEFAULT= -1.,  __RC__) !with of P(QL). Set to -1 to use Xie 2012 correlation.
-
+    call MAPL_GetResource(MAPL, PTR_WSUB,        'PTR_WSUB:',        DEFAULT= 75.,    __RC__) !Min P to apply  Wnet    
   
     call MAPL_GetResource(MAPL, DUST_INFAC,     'DUST_INFAC:',     DEFAULT= 1.0,    __RC__) !scalings for the INP concentrations for dep mode
-    call MAPL_GetResource(MAPL, BC_INFAC,       'BC_INFAC:',       DEFAULT= 0.01,    __RC__)
+    call MAPL_GetResource(MAPL, BC_INFAC,       'BC_INFAC:',       DEFAULT= 0.05,    __RC__)
     call MAPL_GetResource(MAPL, ORG_INFAC,      'ORG_INFAC:',      DEFAULT= 1.0,    __RC__)
     call MAPL_GetResource(MAPL, SS_INFAC,       'SS_INFAC:',       DEFAULT= 1.0,    __RC__)    
     call MAPL_GetResource(MAPL, DT_MICRO,       'DT_MICRO:',       DEFAULT= 300.0,  __RC__)  ! time step of the microphysics substepping (s) (MG2) (5 min)
@@ -471,24 +474,30 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     call MAPL_GetResource(MAPL, SECOND_HYSTPDF, 'SECOND_HYSTPDF:', DEFAULT= .FALSE. ,RC=STATUS) !TRUE to call hyspdf after the microphysics
     call MAPL_GetResource(MAPL, DO_UPD_CLD, 'DO_UPD_CLD:', DEFAULT= .TRUE. ,RC=STATUS) !Udate cloud fraction after micro using top hat approx
     
-    call MAPL_GetResource(MAPL, MAKE_SNOW_ICE,  'MAKE_SNOW_ICE:',   DEFAULT= .FALSE.,    __RC__) !treat snow radiatively as ice
-    
+   
+   !================================================ Convective tuning nobs =================================
+   
+   ! Shallow convection and SHOC-EDMF number closure parameters.
 
-    call MAPL_GetResource(MAPL, ST_OPTION, 'ST_OPTION:', DEFAULT= 0 ,RC=STATUS) !0 uses LTS, 1 uses EIS for CF geometric correction
-   
-   !================================================ GF2M options/tuning nobs =================================
-   
+    ! Shallow convection and SHOC-EDMF number closure parameters.
+
+    call MAPL_GetResource(MAPL, SC_ND_ALPHA, 'SC_ND_ALPHA:', DEFAULT= 1.0    ,RC=STATUS) ! Activation number scaling
+    call MAPL_GetResource(MAPL, SC_ND_EPS,   'SC_ND_EPS:',   DEFAULT= 0.0    ,RC=STATUS) ! Vertical number depletion (1/m)
+    call MAPL_GetResource(MAPL, SC_RL_NUM,   'SC_RL_NUM:',   DEFAULT= 10.e-6 ,RC=STATUS) ! Characteristic droplet radius (m)
+    call MAPL_GetResource(MAPL, SC_RI_NUM,   'SC_RI_NUM:',   DEFAULT= 10.e-6 ,RC=STATUS) ! Characteristic ice radius (m)
+    call MAPL_GetResource(MAPL, MIN_CNV_RL,  'MIN_CNV_RL:',  DEFAULT= 2.e-6  ,RC=STATUS) ! Minimum droplet radius (m)
+    call MAPL_GetResource(MAPL, MIN_CNV_RI,  'MIN_CNV_RI:',  DEFAULT= 10.e-6 ,RC=STATUS) ! Minimum ice crystal radius (m)    
+    call MAPL_GetResource(MAPL, DROPSZCNV, 'DROPSZCNV:', DEFAULT= 27.6e-6 ,RC=STATUS) !drop vol radius in cnv !only active if not USE_CUP_2M
+    call MAPL_GetResource(MAPL, ICESZCNV_SC, 'ICESZCNV_SC:', DEFAULT= 1.248 ,RC=STATUS) !scaling ice eff radius in cnv !only active if not USE_CUP_2M
+  
+  !GF2M options
     
     call MAPL_GetResource(MAPL, USE_CUP_2M_MOISTURE, 'USE_CUP_2M_MOISTURE:', DEFAULT= .TRUE. , RC=STATUS); VERIFY_(STATUS) !activates 
     call MAPL_GetResource(MAPL, DEBUG_GF2M, 'DEBUG_GF2M:', DEFAULT=    .FALSE. , RC=STATUS); VERIFY_(STATUS)
 
-    call MAPL_GetResource(MAPL, MAX_CNVNDROP, 'MAX_CNVNDROP:', DEFAULT= 5000.e6 ,RC=STATUS) !Sanity check
-    call MAPL_GetResource(MAPL, MAX_CNVNICE, 'MAX_CNVNICE:', DEFAULT= 5.e6 ,RC=STATUS) !sanity check
-    call MAPL_GetResource(MAPL, DROPSZCNV, 'DROPSZCNV:', DEFAULT= 27.6e-6 ,RC=STATUS) !drop vol radius in cnv !only active if not USE_CUP_2M
-    call MAPL_GetResource(MAPL, ICESZCNV_SC, 'ICESZCNV_SC:', DEFAULT= 1.248 ,RC=STATUS) !scaling ice eff radius in cnv !only active if not USE_CUP_2M
   
     call MAPL_GetResource(MAPL, ICE_AUTO_TSC_CNV, 'ICE_AUTO_TSC_CNV:', DEFAULT=180.  ,RC=STATUS) !cnv ice autoconversion time scale
-    call MAPL_GetResource(MAPL, DCS_CNV, 'DCS_CNV:', DEFAULT= 250.e-6 ,RC=STATUS) ! CNV ice/snow critical diameter    
+    call MAPL_GetResource(MAPL, DCS_CNV, 'DCS_CNV:', DEFAULT= 350.e-6 ,RC=STATUS) ! CNV ice/snow critical diameter    
     call MAPL_GetResource(MAPL, ACC_ENH_CNV,        'ACC_ENH_CNV:',        DEFAULT= 1.,    __RC__) !accretion rain-liquid efficiency for convective clouds
     call MAPL_GetResource(MAPL, AUT_SCALE_CNV,      'AUT_SCALE_CNV:',      DEFAULT= 1.,    __RC__) !scale factor for liquid autoconversion
     
@@ -513,7 +522,11 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
 
     call MAPL_GetResource(MAPL,   GF2M_ACTIVATE_ABOVE_CLOUD_BASE, 'GF2M_ACTIVATE_ABOVE_CLOUD_BASE:', DEFAULT= .FALSE.,  __RC__) ! .true. allow 2M aerosol activation above cloud base .false. activate new droplets only at cloud base 
     
-        call MAPL_GetResource(MAPL,   GF2M_MIXED_PHASE_ICE_ONSET_T, 'GF2M_MIXED_PHASE_ICE_ONSET_T:', DEFAULT= 248.15,      __RC__) ! Onset temperature [K] for smooth retained-cloud liquid-to-ice leak; reaches full glaciation at thom_2m
+    call MAPL_GetResource(MAPL,   GF2M_MIXED_PHASE_ICE_ONSET_T, 'GF2M_MIXED_PHASE_ICE_ONSET_T:', DEFAULT= 243.15,      __RC__) ! Onset temperature [K] for smooth retained-cloud liquid-to-ice leak; reaches full glaciation at thom_2m
+    
+    call MAPL_GetResource(MAPL,   GF2M_USE_CDNC_INCREMENT, 'GF2M_USE_CDNC_INCREMENT:', DEFAULT= .TRUE.,      __RC__) ! False CDNC activated at each level adds to the population with no limit 
+    
+    
     !==============================================================
  
     mui_cnstr8 = MUI_CST
@@ -551,17 +564,13 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     if (USE_CUP_2M_MOISTURE) call WRITE_PARALLEL ('************ USE_CUP_2M_MOISTURE = TRUE') 
     
     
-                                 CCW_EVAP_EFF = 4.e-3
-    call MAPL_GetResource( MAPL, CCW_EVAP_EFF, 'CCW_EVAP_EFF:', DEFAULT= CCW_EVAP_EFF, RC=STATUS); VERIFY_(STATUS)
+   
+   
+    !call MAPL_GetResource( MAPL, CNV_FRACTION_MIN, 'CNV_FRACTION_MIN:', DEFAULT=  500.0, RC=STATUS); VERIFY_(STATUS)
+    !call MAPL_GetResource( MAPL, CNV_FRACTION_MAX, 'CNV_FRACTION_MAX:', DEFAULT= 1500.0, RC=STATUS); VERIFY_(STATUS)
+    !call MAPL_GetResource( MAPL, CNV_FRACTION_EXP, 'CNV_FRACTION_EXP:', DEFAULT=    1.0, RC=STATUS); VERIFY_(STATUS)
 
-                                 CCI_EVAP_EFF = 4.e-3
-    call MAPL_GetResource( MAPL, CCI_EVAP_EFF, 'CCI_EVAP_EFF:', DEFAULT= CCI_EVAP_EFF, RC=STATUS); VERIFY_(STATUS)
-
-    call MAPL_GetResource( MAPL, CNV_FRACTION_MIN, 'CNV_FRACTION_MIN:', DEFAULT=  500.0, RC=STATUS); VERIFY_(STATUS)
-    call MAPL_GetResource( MAPL, CNV_FRACTION_MAX, 'CNV_FRACTION_MAX:', DEFAULT= 1500.0, RC=STATUS); VERIFY_(STATUS)
-    call MAPL_GetResource( MAPL, CNV_FRACTION_EXP, 'CNV_FRACTION_EXP:', DEFAULT=    1.0, RC=STATUS); VERIFY_(STATUS)
-
-    call MAPL_GetResource( MAPL, ICE_FRACTION_POLYNOMIAL, Label="ICE_FRACTION_POLYNOMIAL:",  default=V12_ICE_POLYNOMIAL, RC=STATUS) ; VERIFY_(STATUS)
+    !call MAPL_GetResource( MAPL, ICE_FRACTION_POLYNOMIAL, Label="ICE_FRACTION_POLYNOMIAL:",  default=V12_ICE_POLYNOMIAL, RC=STATUS) ; VERIFY_(STATUS)
 
     call MAPL_GetResource( MAPL, DBZ_LIQUID_SKIN , 'DBZ_LIQUID_SKIN:' , DEFAULT= 0     , RC=STATUS); VERIFY_(STATUS)
 
@@ -624,7 +633,8 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     real, pointer, dimension(:,:,:) :: PFI_LS, PFI_AN
     real, pointer, dimension(:,:,:) :: PDF_A, PDFITERS
 
-    real, pointer, dimension(:,:,:) :: RHCRIT, SIGMA_S
+    real, pointer, dimension(:,:,:) :: RHCRIT, SIGMA_S, OMEGA
+     real, pointer, dimension(:,:,:) :: RHI_MEAN, ISSR, ISSRCLR, CONTRAIL
     real, pointer, dimension(:,:  ) :: DBZ_MAX, DBZ_1KM, DBZ_TOP, DBZ_M10C
 
     real, pointer, dimension(:,:,:) :: PTR3D
@@ -648,7 +658,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
        DNDACRLS, DNDACRLR, DNDEVAPC, DNDAUTLIQ, DNDCNV, DNICNV, &
         DNHET_IMM, CNV_MFD, KAPPA, RHCmicro, RHLIQ, &
         CNV_NICE, CNV_NDROP, NWFA, &
-        DQLDT_DC_PTR, DQIDT_DC_PTR, MFD_SC_PTR
+        DQLDT_DC_PTR, DQIDT_DC_PTR, MFD_SC_PTR, EDMF_DMF
 
         
      real, pointer, dimension(:,:)   :: EIS, LTS, QCVAR, &
@@ -658,10 +668,12 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     
     real, allocatable, dimension(:,:,:) :: CFX, &
        ACIL_LS_X, ACIL_AN_X, ACLL_LS_X, ACLL_AN_X, DLPDF_X, DIPDF_X, DLFIX_X, DIFIX_X, &
-       AUT_X, SDM_X, FRZ_TT_X, FRZ_PP_X,  AIRDEN, TH1, CNVFICE !check how much of these we are actually using
+       AUT_X, SDM_X, FRZ_TT_X, FRZ_PP_X,  AIRDEN, TH1, CNVFICE, &
+       DNDCNV_GF, DNICNV_GF !check how much of these we are actually using
     
     integer, allocatable, dimension(:, :)   ::   KLCL
-    real, allocatable, dimension(:, :)  ::  EIS_LTS, CLDREFFI_TOP_X, CLDREFFL_TOP_X,  NCPL_TOP_X, NCPI_TOP_X, NCPL_CLDBASEX, uwind_gw
+    real, allocatable, dimension(:, :)  ::  EIS_LTS, CLDREFFI_TOP_X, CLDREFFL_TOP_X, &
+                                        NCPL_TOP_X, NCPI_TOP_X, NCPL_CLDBASEX, uwind_gw
 
     ! Local variables
     real    :: ALPHA
@@ -672,13 +684,15 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     integer :: kbmin, NAUX, kcldtopcvn, nbincontactdust
                   
     real, parameter :: pmin_trop = 10.0 !mbar minimum pressure to do cloud microphysics
-    real, parameter :: QNcnvfac =  2.5e-4 !~0.75/denW/pi
+  
+    
+    
 
     real (ESMF_KIND_R8), dimension(3)       :: ccn_diag
     real(ESMF_KIND_R8), allocatable, dimension(:,:,:) :: rndstr8,naconr8  !Assume maximum 5 dust bins
     real(ESMF_KIND_R8), dimension(1)       :: prectr8, precir8            
     real  :: disp_liu, ui_scale,   &
-                            ts_autice,  scale_ri, mtimesc, ur_scale
+                            ts_autice,  scale_ri, mtimesc, ur_scale, nd_max_mass, ni_max_mass
     
     real, allocatable, dimension(:) ::  num_tmp, dpg_tmp, sig_tmp, den_tmp, kap_tmp, forg_tmp, fsoot_tmp, fdust_tmp                     
       
@@ -715,9 +729,9 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
             npccnor8, npsacwsor8,npraor8,nsubcor8, nprc1or8, & ! Number tendencies for liquid 
             npraior8, nnucctor8, nnucccor8, nnuccdor8, nsubior8, nprcior8, & 
             nsacwior8, mnuccror8,pracsor8, qiresor8, rate1ord_cw2pr, accre_enhan_icer8, &
-            ncnstr8,  ninstr8, ngnstr8
+            ncnstr8,  ninstr8, ngnstr8, ls_frac8
            
-      real   :: tausurf_gw, aux1, aux2,aux3, npre, dpre, nact, xscale, autscx
+      real   :: tausurf_gw, aux1, aux2,aux3, npre, dpre, nact, xscale, autscx, aux, cnv_mfd_tot, cnv_rate
       
       
       integer,  parameter :: ncolmicro = 1
@@ -929,6 +943,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     allocate(ncnstr8(1,LM), __STAT__)
     allocate(ninstr8(1,LM), __STAT__)
     allocate(ngnstr8(1,LM), __STAT__)
+    allocate(ls_frac8(1,LM), __STAT__)
         
     allocate(GZLO(IM,JM,LM ), __STAT__)
     allocate(TH1(IM,JM,LM ), __STAT__)
@@ -956,6 +971,8 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     allocate(NCPL_CLDBASEX(IM,JM ), __STAT__)
     allocate(EIS_LTS(IM,JM ), __STAT__)
     !allocate(TH(IM,JM,LM ), __STAT__)
+    allocate(DNDCNV_GF(IM,JM,LM), __STAT__)
+    allocate(DNICNV_GF(IM,JM,LM), __STAT__)
 
     call ESMF_AlarmGet(ALARM, RingInterval=TINT, RC=STATUS); VERIFY_(STATUS)
     call ESMF_TimeIntervalGet(TINT,   S_R8=DT_R8,RC=STATUS); VERIFY_(STATUS)
@@ -1004,7 +1021,8 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     call MAPL_GetPointer(IMPORT, KPBL_SC,  'KPBL_SC' , RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, SH,      'SH'      , RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(IMPORT, EVAP,    'EVAP'    , RC=STATUS); VERIFY_(STATUS)
-   
+    call MAPL_GetPointer(IMPORT, OMEGA,   'OMEGA'    , RC=STATUS); VERIFY_(STATUS)
+    call MAPL_GetPointer(IMPORT, EDMF_DMF,   'EDMF_DMF'    , RC=STATUS); VERIFY_(STATUS)
     !call MAPL_GetPointer(IMPORT, KPBLIN, 'KPBL'     , __RC__)
        
     
@@ -1042,7 +1060,12 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     call MAPL_GetPointer(EXPORT, CLDREFFG,    'RG'          , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, CDNC_NUC,    'CDNC_NUC'    , ALLOC=.TRUE., __RC__) 
     call MAPL_GetPointer(EXPORT, INC_NUC,     'INC_NUC'     , ALLOC=.TRUE., __RC__)
-    call MAPL_GetPointer(EXPORT, PFRZ,        'PFRZ'        , ALLOC=.TRUE., __RC__)
+    call MAPL_GetPointer(EXPORT, RHI_MEAN, 'RHI_MEAN', ALLOC=.TRUE., __RC__)
+     call MAPL_GetPointer(EXPORT, ISSR, 'ISSR', ALLOC=.TRUE., __RC__)
+     call MAPL_GetPointer(EXPORT, ISSRCLR, 'ISSRCLR', ALLOC=.TRUE., __RC__)
+     call MAPL_GetPointer(EXPORT, CONTRAIL, 'CONTRAIL', ALLOC=.TRUE., __RC__)
+     RHI_MEAN=0.0; ISSR=0.0; ISSRCLR=0.0; CONTRAIL=0.0
+     call MAPL_GetPointer(EXPORT, PFRZ,        'PFRZ'        , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, LTS,         'LTS'         , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, EIS,         'EIS'         , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, SMAX_LIQ,       'SMAX_LIQ'    , ALLOC=.TRUE., __RC__)
@@ -1071,6 +1094,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     call MAPL_GetPointer(EXPORT, SIGW_GW,     'SIGW_GW'     , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, SIGW_CNV,    'SIGW_CNV'    , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, SIGW_TURB,   'SIGW_TURB'   , ALLOC=.TRUE., __RC__)
+    call MAPL_GetPointer(EXPORT, SIGW_RC,     'SIGW_RC'     , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, BERG,        'BERG'        , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, BERGS,       'BERGS'       , ALLOC=.TRUE., __RC__)
     call MAPL_GetPointer(EXPORT, MELT,        'MELT'        , ALLOC=.TRUE., __RC__)
@@ -1213,10 +1237,11 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
 
       call MAPL_TimerOn(MAPL,"---WSUB") !Activation timer
     
-       
-       ! SIGW_RC  =  W! -OMEGA/AIRDEN/MAPL_GRAV + (RADLW + RADSW)*MAPL_CP/MAPL_GRAV
-                
-       
+       if (USE_OMEGA > 0.) then
+         SIGW_RC  =  -OMEGA/AIRDEN/MAPL_GRAV          
+       else        
+         SIGW_RC =  W
+       end if   
      !!=============== find vertical velocity variance
 
 
@@ -1231,7 +1256,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                  call vertical_vel_variance(T(I,J,1:LM), TKE(I,J,1:LM), 100.0*PLmb(I,J,1:LM), PLE(I,J,0:LM), uwind_gw(1,1:LM), &
                                              tausurf_gw, AIRDEN(I,J,1:LM), LM, LCCIRRUS, -SH (i,j), -EVAP(i,j), ZL0(I, J, NINT(KPBL_SC(I,J))), &
                                              SIGW_GW (I, J, 1:LM), SIGW_TURB (I, J, 1:LM), SIGW_CNV (I, J, 1:LM), WSUB (I, J, 1:LM), &
-                                              W(I, J, 1:LM))
+                                              SIGW_RC(I, J, 1:LM))
 
               end do 
             end do  
@@ -1245,7 +1270,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
         !print *, '=================================='
          	RAD_QL = QLLS + QLCN
             RAD_QI = QILS + QICN
-            call Wneuralnet(WSUB, T, AIRDEN, U, V, W, KMN, RI, Q, RAD_QI, RAD_QL , IM, JM, LM)    
+            call Wneuralnet(WSUB, T, AIRDEN, U, V, SIGW_RC, KMN, RI, Q, RAD_QI, RAD_QL , IM, JM, LM)    
         
        elseif(MGB2_WSUB_OPTION .eq. 3) then !Use Wnet_sym
                  
@@ -1266,8 +1291,11 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
          
          END IF  
               
-          
-          
+              
+              
+        call taper_sigmaw(WSUB, PLmb, SIGW_RC, AIRDEN, PTR_WSUB) !force Wsub to prior value above PTR 
+        
+
         call MAPL_TimerOff(MAPL,"---WSUB", __RC__)
                           
    ! ==========================================================================================    
@@ -1323,6 +1351,8 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
         
         
         
+        
+        
       IF (USE_NCLOUD_CLIM) then 
         
         NCPL =  (CLLS+CLCN)*NCPL_CLIM/AIRDEN
@@ -1374,7 +1404,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
     
                     write(*,'(A,3(I5,A),4(1X,ES13.5))') &
                          'DEBUG_MAMnet before aerosol_activate: I=', I, ' J=', J, ' K=', K, &
-                         ' T_K P WSUB_m_s W_m_s=', T(I,J,K), PLmb(I,J,K), WSUB(I,J,K), W(I,J,K)
+                         ' T_K P WSUB_m_s W_m_s=', T(I,J,K), PLmb(I,J,K), WSUB(I,J,K), SIGW_RC(I,J,K)
                     write(*,'(A)') 'DEBUG_MAMnet mode diagnostics: mode number_cm-3 kappa size_microns'
                     do n=1,nmodes
                        write(*,'(A,I5,3(1X,ES13.5))') 'DEBUG_MAMnet mode=', n, &
@@ -1387,7 +1417,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
              !!Subroutine aerosol_activate contains the CCN activation and ice nucleation parameterizations. Lives in aer_cloud.F90.
                  
   
-                 call   aerosol_activate(T(I, J, K), 100.*PLmb(I, J, K), WSUB(I, J, K), W(I, J, K), &
+                 call   aerosol_activate(T(I, J, K), 100.*PLmb(I, J, K), WSUB(I, J, K), SIGW_RC(I, J, K), &
                       nmodes, num_tmp, dpg_tmp, sig_tmp, den_tmp, kap_tmp, forg_tmp, fsoot_tmp, fdust_tmp, &                      
                       npre, dpre, ccn_diag, &
                       nact, SMAX_LIQ(I, J, K), INC_NUC (I, J, K), SMAX_ICE(I, J, K) ,  NHET_NUC(I, J, K), &
@@ -1434,58 +1464,124 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
 
 
 
+
+
     call MAPL_GetPointer(EXPORT, DQLDT_DC_PTR, 'DQLDT_DC', RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(EXPORT, DQIDT_DC_PTR, 'DQIDT_DC', RC=STATUS); VERIFY_(STATUS)
     call MAPL_GetPointer(EXPORT, MFD_SC_PTR, 'MFD_SC', RC=STATUS); VERIFY_(STATUS)
 
+    DNDCNV_GF = max(DNDCNV, 0.0)
+    DNICNV_GF = max(DNICNV, 0.0)
+    
     CNVFICE = ice_fraction(T, CNV_FRC, SRF_TYPE)
     CNVFICE = min(max(CNVFICE, 0.0), 1.0)
 
-    call make_cnv_detrain_number_tendencies(                         &
-         DNDCNV, DNICNV,                                             &
-         USE_CUP_2M_MOISTURE,                                        &
-         DQLDT_DC_PTR, DQIDT_DC_PTR, MFD_SC_PTR,                     &
-         CNVFICE,                                                    &
-         CDNC_NUC, KPBL_SC, iMASS, ZL0,                              &
-         QNcnvfac, DROPSZCNV, ICESZCNV_SC,                           &
-         min_RI, max_RI )
-             
- 
+     call make_cnv_detrain_number_tendencies(                         &
+     DNDCNV, DNICNV,                                            &
+     USE_CUP_2M_MOISTURE,                                        &
+     DQLDT_DC_PTR, DQIDT_DC_PTR,                                 &
+     MFD_SC_PTR, EDMF_DMF,                                       &
+     CNVFICE,                                                   &
+     CDNC_NUC, KPBL_SC, iMASS, ZL0,                              &
+     inv_4pi_rho_w, DROPSZCNV, ICESZCNV_SC,                           &
+     min_RI, max_RI,                                            &
+     SC_ND_ALPHA, SC_ND_EPS,                                    &
+     SC_RL_NUM, SC_RI_NUM )
+     
+      
       ! CNV_MFD includes Deep+Shallow mass flux
-      call MAPL_GetPointer(EXPORT, CNV_MFD, 'CNV_MFD', RC=STATUS); VERIFY_(STATUS)
-  
-  
-      call MAPL_GetPointer(EXPORT, CNV_NICE,  'CNV_NICE', ALLOC=.TRUE.,  RC=STATUS); VERIFY_(STATUS)
-      call MAPL_GetPointer(EXPORT, CNV_NDROP, 'CNV_NDROP', ALLOC=.TRUE., RC=STATUS); VERIFY_(STATUS)
+      
+        call MAPL_GetPointer(EXPORT, CNV_MFD, 'CNV_MFD', &
+                             RC=STATUS); VERIFY_(STATUS)
+
+        call MAPL_GetPointer(EXPORT, CNV_NICE, 'CNV_NICE', &
+                             ALLOC=.TRUE., RC=STATUS); VERIFY_(STATUS)
+
+        call MAPL_GetPointer(EXPORT, CNV_NDROP, 'CNV_NDROP', &
+                             ALLOC=.TRUE., RC=STATUS); VERIFY_(STATUS)
+
+
+        ! Initialize diagnostics everywhere.
+        CNV_NDROP = 0.0
+        CNV_NICE  = 0.0
+
+        do K = 1, LM
+           do J = 1, JM
+              do I = 1, IM
+
+                 !------------------------------------------------------------
+                 ! Total convective detraining mass flux.
+                 !------------------------------------------------------------
+
+                 cnv_mfd_tot = 0.0
+
+                 if (associated(CNV_MFD)) then
+                    cnv_mfd_tot = max(CNV_MFD(I,J,K), 0.0)
+                 endif
+
+                 if (associated(EDMF_DMF)) then
+                    cnv_mfd_tot = cnv_mfd_tot                  &
+                                + max(EDMF_DMF(I,J,K), 0.0)
+                 endif
+
+                 if (cnv_mfd_tot <= tiny(1.0)) cycle
+
+                 if (MASS(I,J,K) <= tiny(1.0)) cycle
+
+                 cnv_rate = cnv_mfd_tot / MASS(I,J,K)
+
+                 !------------------------------------------------------------
+                 ! Maximum number supported by convective condensate.
+                 !------------------------------------------------------------
+
          
-         !test for limits in detrained number 
-  
-       if (associated(CNV_MFD)) then 
-             where (CNV_MFD .gt. 0.) 
-                CNV_NDROP =  DNDCNV*MASS/CNV_MFD
-                CNV_NICE =   DNICNV*MASS/CNV_MFD
-             end where 
+                 ! Maximum number supported by in-cloud convective condensate.
+                ! Convert grid-box mean condensate to in-cloud mixing ratios.
 
+                if (CLCN(I,J,K) > 1.0e-6) then
 
-              where  (CNV_NDROP .gt. MAX_CNVNDROP)
-               CNV_NDROP  = MAX_CNVNDROP  
-               DNDCNV =  MAX_CNVNDROP*CNV_MFD/MASS 
-              end where 
+                  nd_max_mass = max(QLCN(I,J,K), 0.0)           &
+                             * inv_4pi_rho_w / MIN_CNV_RL**3
 
-              where  (CNV_NICE .gt. MAX_CNVNICE) 
-               DNICNV =  MAX_CNVNICE*CNV_MFD/MASS 
-               CNV_NICE  = MAX_CNVNICE
-              end where 
+                 ni_max_mass = max(QICN(I,J,K), 0.0)           &
+                             * inv_4pi_rho_i / MIN_CNV_RI**3
 
-             where (CNV_MFD .gt. tiny(1.0))
-               CNV_NDROP = DNDCNV*MASS/CNV_MFD
-               CNV_NICE  = DNICNV*MASS/CNV_MFD
-		     end where
-        
-          
-          end if
-          
- 
+       
+                else
+
+                   ! Suppress number injection in the absence of convective clouds.
+                   nd_max_mass = 0.0
+                   ni_max_mass = 0.0
+
+                endif
+                 
+                 !------------------------------------------------------------
+                 ! Limit number tendencies directly.
+                 !------------------------------------------------------------
+
+                ! Limit only the additional shallow convective contribution.
+                ! Preserve  GF2M number tendencies.
+
+                DNDCNV(I,J,K) = DNDCNV_GF(I,J,K) +                    &
+                   min(max(DNDCNV(I,J,K) - DNDCNV_GF(I,J,K), 0.0),    &
+                       max(nd_max_mass*cnv_rate - DNDCNV_GF(I,J,K), 0.0))
+
+                DNICNV(I,J,K) = DNICNV_GF(I,J,K) +                    &
+                   min(max(DNICNV(I,J,K) - DNICNV_GF(I,J,K), 0.0),    &
+                       max(ni_max_mass*cnv_rate - DNICNV_GF(I,J,K), 0.0))
+
+                 !------------------------------------------------------------
+                 ! Diagnose final convective number mixing ratios.
+                 !------------------------------------------------------------
+
+                 CNV_NDROP(I,J,K) = DNDCNV(I,J,K) / cnv_rate
+                 CNV_NICE (I,J,K) = DNICNV(I,J,K) / cnv_rate
+
+              enddo
+           enddo
+        enddo
+      
+     
       !update Number concentrations   
      if (associated(DNDCNV))  NCPL = NCPL + DNDCNV*DT_MOIST
      if (associated(DNICNV))  NCPI = NCPI + DNICNV*DT_MOIST
@@ -1703,15 +1799,19 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                      DT_MOIST,          &
                      CCW_EVAP_EFF,      & ! liquid evaporation efficiency
                      CCI_EVAP_EFF,      & ! ice sublimation efficiency
-                     ANV_FEXP,           & ! 0=no CF change; 1=legacy-like scaling
+                     ANV_FEXP,           & ! 0=no CF change; 1=linear scaling
                      PLmb(I,J,L),        &
                      T(I,J,L),           &
                      Q(I,J,L),           &
                      QLCN(I,J,L),        &
                      QICN(I,J,L),        &
                      CLCN(I,J,L),        &
-                     NCPL(I,J,L),        &
-                     NCPI(I,J,L),        &
+                     AIRDEN(I,J,L)*NCPL(I,J,L) * &
+                       (QLCN(I,J,L)/max(QLCN(I,J,L)+QLLS(I,J,L),1.e-30)) / &
+                       max(CLCN(I,J,L),1.e-8), &
+                     AIRDEN(I,J,L)*NCPI(I,J,L) * &
+                       (QICN(I,J,L)/max(QICN(I,J,L)+QILS(I,J,L),1.e-30)) / &
+                       max(CLCN(I,J,L),1.e-8), &
                      CNV_FRC(I,J) )
    
           
@@ -1763,6 +1863,19 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
         call MAPL_TimerOff(MAPL,"---CLDMACRO")
         
         
+        ! Read-only post-macrophysics ISSR and cold contrail screening.
+        do I=1,IM
+          do J=1,JM
+            do K=1,LM
+              call Contrail_Potential(CONTRAIL_PDF_OPTION,MGB2_PDFSHAPE, &
+                PLmb(I,J,K),Q(I,J,K),QLLS(I,J,K),QILS(I,J,K),T(I,J,K), &
+                CLCN(I,J,K),WSL(I,J,K),WQT(I,J,K),SL2(I,J,K),QT2(I,J,K), &
+                W3(I,J,K),W2(I,J,K),QT3(I,J,K),SL3(I,J,K),PDF_A(I,J,K), &
+                RHI_MEAN(I,J,K),ISSR(I,J,K),ISSRCLR(I,J,K),CONTRAIL(I,J,K))
+            end do
+          end do
+        end do
+
         do I=1,IM
           do J=1,JM
            do K=1,LM
@@ -1940,6 +2053,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
      nstendr8 =  0.0_r8
      qgtendr8 =  0.0_r8
      ngtendr8 =  0.0_r8
+     ls_frac8 = 0.0_r8
      
      ncnstr8 = 1.0 !initialize constant number conc
      ninstr8 = 1.0
@@ -1988,12 +2102,30 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                ncr8(1,1:LM)        = MAX(  NCPL(I,J,1:LM), 0.0) 
                nir8(1,1:LM)        = MAX(  NCPI(I,J,1:LM), 0.0) 
                
-               liqcldfr8  = cldfr8  !cldfr8*(qcr8/(qir8 + qcr8 + 1.e-12)) 
-               icecldfr8  = cldfr8 !max(cldfr8- liqcldfr8, 0.)                   
+               liqcldfr8  = cldfr8*(qcr8/(qir8 + qcr8 + 1.e-12)) 
+               icecldfr8  = max(cldfr8- liqcldfr8, 0.)                   
   
+               
+               ! Fraction of cloud area associated with large-scale clouds.
+
+                ls_frac8(1,1:LM) = min(max(                               &
+                    CLLS(I,J,1:LM) / max(cldfr8(1,1:LM), 1.e-6),        &
+                    0.0), 1.0)
+
+                ! Restrict nucleation to the large-scale cloud population.
+
+                naair8(1,1:LM) = ls_frac8(1,1:LM) * max(                  &
+                    (INC_NUC(I,J,1:LM)*cldfr8(1,1:LM)                    &
+                    - nir8(1,1:LM))/DT_MOIST, 0.0)
+!
+                npccninr8(1,1:LM) = ls_frac8(1,1:LM) * max(               &
+                    (CDNC_NUC(I,J,1:LM)*cldfr8(1,1:LM)                   &
+                    - ncr8(1,1:LM))/DT_MOIST, 0.0)
+    
                ! Nucleation  tendencies 
-               naair8(1,1:LM)     = max(( INC_NUC(I, J, 1:LM)*cldfr8(1,1:LM) - nir8(1,1:LM))/DT_MOIST, 0.0) 
-               npccninr8(1,1:LM)  = max((CDNC_NUC(I, J, 1:LM)*cldfr8(1,1:LM) - ncr8(1,1:LM))/DT_MOIST, 0.0)
+               
+               !naair8(1,1:LM)     = max(( INC_NUC(I, J, 1:LM)*cldfr8(1,1:LM) - nir8(1,1:LM))/DT_MOIST, 0.0) 
+               !npccninr8(1,1:LM)  = max((CDNC_NUC(I, J, 1:LM)*cldfr8(1,1:LM) - ncr8(1,1:LM))/DT_MOIST, 0.0)
                
                !where  ((naair8 .gt. 1.0e3)) ! add cloud fraction if nucleation is happening 2018
                !    icecldfr8 = max(0.05,  icecldfr8)
@@ -2047,7 +2179,8 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                       DO n = 1, nmodes  
                         IF (AeroPropsNew(n)%fdust(I, J, K) > 0.0) THEN
                           naconr8(1, K, n) = AeroPropsNew(n)%num(I, J, K)
-                          rndstr8(1, K, n) = AeroPropsNew(n)%dpg(I, J, K) / 2.0
+                          aux = AeroPropsNew(n)%fdust(I, J, K) 
+                          rndstr8(1, K, n) = max(AeroPropsNew(n)%dpg(I, J, K)*AeroPropsNew(n)%dpg(I, J, K)*(aux**0.33) / 2.0, 1.0e-10)
                           naux =naux+1
                         END IF
                       end do   
@@ -2058,13 +2191,14 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                      naux =  0
                       DO n = 1, nmodes
                        IF (AeroPropsNew(n)%fsoot(I, J, K) > 0.0) THEN
-                        nsootr8(1, K)  = nsootr8(1, K)  + AeroPropsNew(n)%num(I, J, K)
-                        rnsootr8(1, K) = rnsootr8(1, K) + AeroPropsNew(n)%dpg(I, J, K)
+                        nsootr8(1, K)  = nsootr8(1, K)  + AeroPropsNew(n)%num(I, J, K)*FDROP_SOOT
+                        aux = AeroPropsNew(n)%fsoot(I, J, K) 
+                        rnsootr8(1, K) = rnsootr8(1, K) + AeroPropsNew(n)%dpg(I, J, K)*(aux**0.33)/2 !area scaling
                         naux =naux+1
                        END IF
 	                      end do
 	                      if (naux .gt. 0) then
-	                        rnsootr8(1, K) = rnsootr8(1, K) / naux
+	                        rnsootr8(1, K) = max(rnsootr8(1, K) / naux, 1.0e-10)
 	                        nsootr8(1, K)  =  nsootr8(1, K) /naux
 	                      end if
 
@@ -2364,7 +2498,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                      W2(I,J,K),                 &
                      QT3(I,J,K),                &
                      SL3(I,J,K),                &
-                     PDF_A(I,J,K) )
+                     PDF_A(I,J,K), QICN(I,J,K) )
                          
                
                end do
@@ -2372,22 +2506,10 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                			end do 
        end if           
 
-       RAD_CF = MAX(MIN(CLLS + CLCN, 1.0), 0.)
-        
-       if (USE_CF_GEOM_CORR) then 
-             do I=1,IM
-			      do J=1,JM
-    			    do K= 1, LM
-                        call  cf_geom_correction(RAD_CF(I, J, K), EIS_LTS(I, J), MIN_ST, MIN_EXP, MAX_EXP, T(I, J, K), TMAXLL, CNV_FRC(I, J), DTST) 
+       ! Preserve the prognostic anvil area; mass partition is not area partition.
+       CLCN = min(max(CLCN, 0.0), 1.0)
+       CLLS = min(max(CLLS, 0.0), 1.0-CLCN)
 
-                      end do
-                    end do
-               end do 
-        end if 
-       
-         CLCN =  RAD_CF * FQA
-         CLLS = MAX( RAD_CF - CLCN, 0.)
-        
          !=============================================End Stratiform cloud processes==========================================
          !======================================================================================================================
 
@@ -2437,6 +2559,22 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
          MASS)
          
       
+       ! Radiation geometry must not modify prognostic cloud areas.
+       RAD_CF = MAX(MIN(CLLS + CLCN, 1.0), 0.)
+        
+       if (USE_CF_GEOM_CORR) then 
+             do I=1,IM
+			      do J=1,JM
+    			    do K= 1, LM
+                        call cf_geom_correction(RAD_CF(I,J,K), EIS_LTS(I,J), MIN_ST, &
+                             MIN_EXP, MAX_EXP, T(I,J,K), TMAXLL, CNV_FRC(I,J), DTST)
+
+                      end do
+                    end do
+               end do 
+        end if 
+       
+
          WHERE  (RAD_CF > 1e-4)
             RAD_QL = min((QLLS+QLCN)/RAD_CF, 1.0e-3)
             RAD_QI = min((QILS+QICN)/RAD_CF, 1.0e-3) !

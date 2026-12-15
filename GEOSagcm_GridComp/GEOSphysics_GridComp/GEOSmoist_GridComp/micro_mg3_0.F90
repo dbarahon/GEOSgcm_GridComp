@@ -2709,7 +2709,9 @@ subroutine micro_mg_tend ( &
              icldm(:,k), rho(:,k), dv(:,k), qvl(:,k), qvi(:,k), &
              berg(:,k), vap_dep(:,k), ice_sublim(:,k), mgncol)
 
-        berg(:,k)=berg(:,k)*get_wbf_factor(t(:,k), micro_mg_berg_eff_factor_mode, micro_mg_berg_eff_factor)
+         ! Convert in-cloud WBF to a grid-mean rate using maximum phase overlap.
+         berg(:,k) = berg(:,k)*min(icldm(:,k), lcldm(:,k))* &
+              get_wbf_factor(t(:,k), micro_mg_berg_eff_factor_mode, micro_mg_berg_eff_factor)
 
         where (ice_sublim(:,k) < 0._r8 .and. qi(:,k) > qsmall .and. icldm(:,k) > mincld)
            nsubi(:,k) = sublim_factor*ice_sublim(:,k) / qi(:,k) * ni(:,k) / icldm(:,k)

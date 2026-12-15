@@ -2116,8 +2116,9 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                ncr8(1,1:LM)        = MAX(  NCPL(I,J,1:LM), 0.0) 
                nir8(1,1:LM)        = MAX(  NCPI(I,J,1:LM), 0.0) 
                
-               liqcldfr8  = cldfr8*(qcr8/(qir8 + qcr8 + 1.e-12)) 
-               icecldfr8  = max(cldfr8- liqcldfr8, 0.)                   
+                ! Assume maximum overlap of liquid and ice within the cloud area.
+                liqcldfr8 = cldfr8
+                icecldfr8 = cldfr8
   
                
                ! Fraction of cloud area associated with large-scale clouds.

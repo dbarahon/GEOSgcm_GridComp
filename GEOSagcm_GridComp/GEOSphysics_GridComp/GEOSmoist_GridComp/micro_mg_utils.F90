@@ -873,7 +873,8 @@ subroutine ice_deposition_sublimation(t, qv, qi, ni, &
        ! epsi = 2._r8*pi*n0i*rho(i)*Dv(i)/(lami*lami)
 
         mui  = mui_of_l(lami)
-        epsi = (mui+2._r8)*(mui+1._r8)*pi*niic*rho(i)*Dv(i)/lami !DONIF
+         ! Ice diffusional capacitance is proportional to the first moment of the gamma distribution.
+         epsi = 2._r8*pi*(mui+1._r8)*niic*rho(i)*Dv(i)/lami
                            
         !Compute deposition/sublimation
         vap_dep(i) = epsi/ab*(qv(i) - qvi(i))

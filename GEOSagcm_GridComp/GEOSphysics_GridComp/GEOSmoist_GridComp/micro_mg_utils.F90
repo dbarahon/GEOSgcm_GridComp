@@ -584,108 +584,53 @@ elemental subroutine size_dist_param_ice_line(props, qic, nic, lam, n0)
   type(MGHydrometeorProps), intent(in) :: props
   real(r8), intent(in) :: qic
   real(r8), intent(inout) :: nic
-
   real(r8), intent(out) :: lam
   real(r8), intent(out), optional :: n0
-  
-  real(r8)  :: aux, mui
 
+  real(r8) :: aux, mui, lam0, lam0_lim, moment_ratio
 
   if (qic > qsmall) then
+     nic = max(nic, 0._r8)
+     if (limiter_is_on(props%min_mean_mass)) nic = min(nic, qic/props%min_mean_mass)
 
-      ! add upper limit to in-cloud number concentration to prevent
-      ! numerical error
-      if (limiter_is_on(props%min_mean_mass)) then
-        nic = min(nic, qic / props%min_mean_mass)
-      end if
+     ! Predict the exponential-equivalent slope and apply one gamma correction.
+     lam0 = (props%shape_coef*nic/qic)**(1._r8/props%eff_dim)
+     lam0_lim = lam0
+     if (limiter_is_on(props%lambda_bounds(1))) lam0_lim = max(lam0_lim, props%lambda_bounds(1))
+     if (limiter_is_on(props%lambda_bounds(2))) lam0_lim = min(lam0_lim, props%lambda_bounds(2))
+     mui = mui_of_l(lam0_lim)
+     moment_ratio = gamma(1._r8+mui+props%eff_dim)/ &
+                    (gamma(1._r8+mui)*gamma(1._r8+props%eff_dim))
+     aux = moment_ratio**(1._r8/props%eff_dim)
+     lam = aux*lam0_lim
 
-      ! lambda = (c n/q)^(1/d)  !estimate lami with mu= 0.0 
-       lam = (props%shape_coef * nic/qic)**(1._r8/props%eff_dim)
-       mui=mui_of_l(lam) 
-       aux =  (gamma(1._r8+mui+ props%eff_dim)/gamma(1._r8+mui))**(1._r8/props%eff_dim)  
-       lam = aux *lam ! correct lam for mu>0      
-        if (present(n0)) n0 = nic*(lam**(mui +1.0))/gamma(1._r8+mui)  
-
-      ! check for slope
-      ! adjust vars   
-   
-     if (lam < props%lambda_bounds(1)*aux) then
-        lam = props%lambda_bounds(1)
-        nic = lam**(props%eff_dim) * qic/props%shape_coef
-        if (present(n0)) n0 = nic * lam
-        mui =  0.0
-     else if (lam > props%lambda_bounds(2)*aux) then
-        lam = props%lambda_bounds(2)
-        nic = lam**(props%eff_dim) * qic/props%shape_coef
-        if (present(n0)) n0 = nic * lam
-        mui = 0.0
+     ! Preserve the gamma mass moment when the slope limiter changes number.
+     mui = mui_of_l(lam)
+     if (lam0_lim /= lam0) then
+        moment_ratio = gamma(1._r8+mui+props%eff_dim)/ &
+                       (gamma(1._r8+mui)*gamma(1._r8+props%eff_dim))
+        nic = lam**props%eff_dim*qic/(props%shape_coef*moment_ratio)
      end if
-
+     if (present(n0)) n0 = nic*lam**(mui+1._r8)/gamma(1._r8+mui)
   else
      lam = 0._r8
-     if (present(n0)) n0 = 0.0
+     if (present(n0)) n0 = 0._r8
   end if
-
-  !  if (present(n0)) n0 = nic * lam
-
 end subroutine size_dist_param_ice_line
 
 subroutine size_dist_param_ice_vect(props, qic, nic, lam, mgncol, n0)
-
-  type (mghydrometeorprops), intent(in) :: props
-  integer,                          intent(in) :: mgncol
+  type(MGHydrometeorProps), intent(in) :: props
+  integer, intent(in) :: mgncol
   real(r8), dimension(mgncol), intent(in) :: qic
   real(r8), dimension(mgncol), intent(inout) :: nic
   real(r8), dimension(mgncol), intent(out) :: lam
   real(r8), dimension(mgncol), intent(out), optional :: n0
-  integer :: i
-  real(r8)  :: aux, mui
-   
-  do i=1,mgncol
 
-     if (qic(i) > qsmall) then
-
-        ! add upper limit to in-cloud number concentration to prevent
-        ! numerical error
-        if (limiter_is_on(props%min_mean_mass)) then
-           nic(i) = min(nic(i), qic(i) / props%min_mean_mass)
-        end if
-
-      ! lambda = (c n/q)^(1/d)  !estimate lami with mu= 0.0 
-       lam(i) = (props%shape_coef * nic(i)/qic(i))**(1._r8/props%eff_dim)
-       mui=mui_of_l(lam(i)) 
-       aux =  (gamma(1._r8+mui+ props%eff_dim)/gamma(1._r8+mui))**(1._r8/props%eff_dim)  
-       lam(i) = aux *lam(i) ! correct lam for mu>0      
-        if (present(n0)) n0(i) = nic(i)*(lam(i)**(mui +1.0))/gamma(1._r8+mui)  
-        
-      ! check for slope
-      ! adjust vars   
-   
-    ! check for slope
-        ! adjust vars
-        if (lam(i) < props%lambda_bounds(1)*aux) then
-           lam(i) = props%lambda_bounds(1)
-           nic(i) = lam(i)**(props%eff_dim) * qic(i)/props%shape_coef
-           if (present(n0)) n0(i) = nic (i)* lam(i)
-           mui = 0.0
-           
-        else if (lam(i) > props%lambda_bounds(2)*aux) then
-           lam(i) = props%lambda_bounds(2)
-           nic(i) = lam(i)**(props%eff_dim) * qic(i)/props%shape_coef
-           if (present(n0)) n0(i) = nic (i)* lam(i)
-           mui = 0.0
-        end if
-
-
-     else
-        lam(i) = 0._r8
-         if (present(n0)) n0(i) = 0.0
-     end if
-
-  enddo
-
-!  if (present(n0)) n0 = nic * lam
-
+  if (present(n0)) then
+     call size_dist_param_ice_line(props, qic, nic, lam, n0)
+  else
+     call size_dist_param_ice_line(props, qic, nic, lam)
+  end if
 end subroutine size_dist_param_ice_vect
 
 !===============================================================
@@ -976,7 +921,7 @@ subroutine liu2006_liq_autoconversion(pgam, microp_uniform, qcic, &
   end if
 
   do i=1,mgncol
-     if (qcic(i) >= icsmall) then
+     if (qcic(i) >= icsmall .and. ncic(i) > 0._r8 .and. rho(i) > 0._r8) then
 
            xs=1._r8/(1._r8+ pgam(i)) !returs e^2
            beta6=(1._r8+3.0*xs)*(1._r8+4.0*xs)*(1._r8+5.0*xs) / (1._r8+ xs)/(1._r8+2.0*xs)
@@ -991,8 +936,8 @@ subroutine liu2006_liq_autoconversion(pgam, microp_uniform, qcic, &
            !Number autoconversion rate is approximated according to Liu, Yangang, et al. Geophysical Research Letters 34.16 (2007).
            ! Assumes e =  0.33. 
 
-         xs= 1/xs !Eq. 8c   (used below)
-         nprc1(i) = ncic(i)*prc(i)/qcic(i)/(1_r8+xs)  
+         ! Equivalent number closure without division by the threshold parameter.
+         nprc1(i) = ncic(i)*prc(i)/qcic(i)*xs/(1._r8+xs)
          nprc(i) = prc(i) * (1._r8/droplet_mass_25um)
 
      else
@@ -1215,8 +1160,8 @@ subroutine ice_autoconversion(t, qiic, lami, niic, dcs, prci, nprci, mgncol, ac_
         ! Rate of ice particle conversion (number).
       !  nprci(i) = n0i(i)/(lami(i)*ac_time)*exp(-d_rat)
 
-           nprci(i) = (niic(i)/ac_time)*(1._r8- gammp(mu_ice, d_rat))         
-           prci(i) = (qiic(i)/ac_time) *(1._r8 - gammp(mu_ice + 3._r8, d_rat))  
+           nprci(i) = (niic(i)/ac_time)*(1._r8- gammp(mu_ice + 1._r8, d_rat))         
+           prci(i) = (qiic(i)/ac_time) *(1._r8 - gammp(mu_ice + 4._r8, d_rat))  
             !m_ip = (rhoi*pi/6._r8) / lami(i)**3
 
         ! Rate of mass conversion.

@@ -3546,20 +3546,22 @@ subroutine micro_mg_tend ( &
 
            ! adjust the ice fall velocity for smaller (r < 20 um) ice
            ! particles (blend over 8-20 um)
-           irad = 1.5_r8 / lami(i,k) * 1e6_r8
+           irad = (mu_ice+3._r8)/(2._r8*lami(i,k))*1.e6_r8
            ifrac = min(1._r8, max(0._r8, (irad - 18._r8) / 2._r8))
 
            if (ifrac .lt. 1._r8) then
               vtrmi(i,k) = ifrac * vtrmi(i,k) + &
                  (1._r8 - ifrac) * &
-                 min(ajn(i,k)*gamma_bj_plus4/(6._r8*lami(i,k)**bj), &
+                 min(ajn(i,k)*gamma(mu_ice+4._r8+bj)/ &
+                 (gamma(mu_ice+4._r8)*lami(i,k)**bj), &
                  1.2_r8*rhof(i,k))
 
               fi(i,k) = g*rho(i,k)*vtrmi(i,k)
               fni(i,k) = ifrac * fni(i,k) + &
                  (1._r8 - ifrac) * &
                  g*rho(i,k)* &
-                 min(ajn(i,k)*gamma_bj_plus1/lami(i,k)**bj,1.2_r8*rhof(i,k))
+                 min(ajn(i,k)*gamma(mu_ice+1._r8+bj)/ &
+                 (gamma(mu_ice+1._r8)*lami(i,k)**bj),1.2_r8*rhof(i,k))
            end if
         else
            fi(i,k) = 0._r8
@@ -4355,10 +4357,11 @@ subroutine micro_mg_tend ( &
 
               mu_ice  =  mui_of_l(lami(i, k))
               !effi(i,k) = 1.5_r8/lami(i,k)*1.e6_r8
-               effi(i,k) = 1.e6_r8*gamma(4._r8+mu_ice)/(2.0*lami(i, k)*gamma(3._r8+mu_ice))  !DONIF
+               effi(i,k) = 1.e6_r8*(mu_ice+3._r8)/(2._r8*lami(i,k))
 
 
-              sadice(i,k) = 2._r8*pi*(lami(i,k)**(-3))*dumni0*rho(i,k)*1.e-2_r8  ! m2/m3 -> cm2/cm3 ! Check DONIF
+              sadice(i,k) = pi*dumni(i,k)*(mu_ice+1._r8)*(mu_ice+2._r8)/ &
+                            lami(i,k)**2*rho(i,k)*1.e-2_r8 ! m2/m3 -> cm2/cm3
 
            else
               effi(i,k) = 25._r8

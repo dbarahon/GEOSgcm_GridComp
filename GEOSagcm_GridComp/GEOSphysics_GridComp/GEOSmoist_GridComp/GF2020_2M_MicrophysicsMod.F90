@@ -1425,10 +1425,10 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
 
               endif
 
-              dq_auto_liq = prc_liu_kgkg_s * dt_plume
+              dq_auto_liq = real(auto_eff_liq_2m)*prc_liu_kgkg_s*dt_plume
               dq_auto_liq = max(0.0, min(qc_liq_auto, dq_auto_liq))
 
-              dn_auto_liq_mix = nprc1_liu * dt_plume
+              dn_auto_liq_mix = real(auto_eff_liq_2m)*nprc1_liu*dt_plume
               dn_auto_liq_mix = max(0.0, min(nliq_for_auto_mix, dn_auto_liq_mix))
 
               ! Keep liquid droplet-number loss consistent with liquid mass loss.
@@ -1439,8 +1439,6 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
                                         dq_auto_liq / qc_liq_auto)
               endif
 
-              dq_auto_liq     = real(auto_eff_liq_2m) * dq_auto_liq
-              dn_auto_liq_mix = real(auto_eff_liq_2m) * dn_auto_liq_mix
 
               if(use_mp_auto_number_2m) then
                  call cup_2m_precip_number_from_auto_mass(                 &
@@ -2299,8 +2297,8 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
                       rho_arr, relvar_arr, prc_arr, nprc_arr, nprc1_arr,   &
                       mgncol_1 )
 
-                 dq_auto_liq     = real(prc_arr(1))  * dt_eff
-                 dn_auto_liq_mix = real(nprc1_arr(1)) * dt_eff
+                 dq_auto_liq     = real(auto_eff_liq_2m)*real(prc_arr(1))*dt_eff
+                 dn_auto_liq_mix = real(auto_eff_liq_2m)*real(nprc1_arr(1))*dt_eff
 
                  dq_auto_liq     = max(0.0, min(qc_liq_auto, dq_auto_liq))
                  dn_auto_liq_mix = max(0.0, min(nliq_for_auto_mix, dn_auto_liq_mix))
@@ -2311,8 +2309,6 @@ SUBROUTINE cup_up_moisture_2M(name,start_level,                                 
                                            dq_auto_liq / qc_liq_auto)
                  endif
 
-                 dq_auto_liq     = real(auto_eff_liq_2m) * dq_auto_liq
-                 dn_auto_liq_mix = real(auto_eff_liq_2m) * dn_auto_liq_mix
 
                  if(use_mp_auto_number_2m) then
                     call cup_2m_precip_number_from_auto_mass(              &

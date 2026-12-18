@@ -39,6 +39,7 @@ module GEOS_GF_InterfaceMod
   logical :: STOCHASTIC_CNV
   real    :: STOCH_TOP, STOCH_BOT
   real    :: SCLM_DEEP
+  real    :: GF2M_ICE_NUM_SCALE = 1.0
   real    :: GF_MIN_AREA
   logical :: FIX_CNV_CLOUD
   logical :: REPORT_GF_NEGATIVES
@@ -174,6 +175,9 @@ subroutine GF_Initialize (MAPL, CF, CLOCK, IMPORT, EXPORT, RC)
       call MAPL_GetResource(MAPL, ZERO_DIFF_OTHER           , 'ZERO_DIFF_OTHER:'       ,default= 0,    RC=STATUS );VERIFY_(STATUS)
     endif
     call MAPL_GetResource(MAPL, REPORT_GF_NEGATIVES, 'REPORT_GF_NEGATIVES:', default=.FALSE., RC=STATUS) ; VERIFY_(STATUS)
+    ! Scale only ice number detrained from GF2M.
+    call MAPL_GetResource(MAPL, GF2M_ICE_NUM_SCALE, 'GF2M_ICE_NUM_SCALE:', default=1.0, RC=STATUS); VERIFY_(STATUS)
+    ASSERT_(GF2M_ICE_NUM_SCALE >= 0.0 .and. GF2M_ICE_NUM_SCALE <= 1.0)
     IF (USE_GF2020==1) THEN
       call MAPL_GetResource(MAPL, ICUMULUS_GF(DEEP)         , 'DEEP:'                  ,default= 1,    RC=STATUS );VERIFY_(STATUS)
       call MAPL_GetResource(MAPL, ICUMULUS_GF(SHAL)         , 'SHALLOW:'               ,default= 0,    RC=STATUS );VERIFY_(STATUS)
@@ -856,6 +860,8 @@ subroutine GF_Run (GC, IMPORT, EXPORT, CLOCK, RC)
               REVSU, PRFIL, ENTR_DP, ENTR_MD, ENTR_SH, &
               MUPDP, MUPSH, MUPMD, MDNDP, &
               AeroPropsNew, DNDCNV, DNICNV, DQLDT_DC, DQIDT_DC)
+         ! Scale fresh GF2M ice number detrainment without changing its mass.
+         if (USE_CUP_2M_MOISTURE) DNICNV = GF2M_ICE_NUM_SCALE*DNICNV
     ELSE
          !- call GF/GEOS5 interface routine
          ! PLE and PL are passed in Pa

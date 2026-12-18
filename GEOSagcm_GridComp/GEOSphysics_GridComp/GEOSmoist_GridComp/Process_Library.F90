@@ -1829,8 +1829,9 @@ module GEOSmoist_Process_Library
          NR, &
          NS, &
          NG, &
-         MASS)
+         MASS, HOM_NEW_ICE_DIAM)
 
+      real, intent(in), optional :: HOM_NEW_ICE_DIAM
       real, intent(inout), dimension(:,:,:) :: TE,QV,QLC,CF,QLA,AF,QIC,QIA, QR, QS, QG
       real, intent(inout), dimension(:,:,:) :: NI, NL, NS, NR, NG
       real, dimension(:,:,:),   intent(in)     :: MASS
@@ -1918,7 +1919,8 @@ module GEOSmoist_Process_Library
               QIC           , &
               QIA          , &
               NL         , &
-              NI          )
+              NI         , &
+              HOM_NEW_ICE_DIAM )
 
       !make sure no negative number concentrations are passed
       !and that N goes to minimum defaults in the microphysics when mass is too small
@@ -4756,84 +4758,72 @@ module GEOSmoist_Process_Library
 
 !==========================================================
 
-   subroutine meltfrz_inst2M  ( IM, JM, LM,    &
-         TE       , &
-         QCL       , &
-         QAL       , &
-         QCI        , &
-         QAI        , &
-         NL       , &
-         NI            )
+   subroutine meltfrz_inst2M  ( IM, JM, LM, TE, QCL, QAL, QCI, QAI, NL, NI, HOM_NEW_ICE_DIAM )
 
-      real ,   intent(inout), dimension(:,:,:)   :: TE,QCL,QCI, QAL, QAI, NI, NL
+      real, intent(inout), dimension(:,:,:) :: TE, QCL, QCI, QAL, QAI, NI, NL
       integer, intent(in) :: IM, JM, LM
+      real, intent(in), optional :: HOM_NEW_ICE_DIAM
 
-      real ,   dimension(im,jm,lm)              :: dQil, DQmax, QLTOT, QITOT, dNil, FQA
-      real :: T_ICE_ALL =  240.
-      real :: T_ICE_MAX =  273.
+      real, parameter :: T_ICE_ALL = 238.15 ! Match GF2M homogeneous freezing temperature.
+      real, parameter :: T_ICE_MAX = 273.0
+      real, parameter :: RHO_ICE = 917.0
+      real :: fusion_over_cp, dice_new, mice_new, qtot, dq, frac, dq_ls, dq_an, dn
+      integer :: I, J, K
 
-      QITOT= QCI+QAI
-      QLTOT=QCL + QAL
-      FQA = 0.0
+      fusion_over_cp = (MAPL_ALHS-MAPL_ALHL)/MAPL_CP
+      dice_new = max(5.0e-6, GF2M_HOM_NEW_ICE_DIAM)
+      if (present(HOM_NEW_ICE_DIAM)) dice_new = max(5.0e-6, HOM_NEW_ICE_DIAM)
+      mice_new = RHO_ICE*MAPL_PI/6.0*dice_new**3
 
-      where (QITOT+QLTOT .gt. tiny(0.0))
-         FQA= (QAI+QAL)/(QITOT+QLTOT)
-      end where
+      do K = 1, LM
+         do J = 1, JM
+            do I = 1, IM
 
+               ! Freeze only the liquid mass supported by the available cooling.
+               qtot = max(QCL(I,J,K), 0.0) + max(QAL(I,J,K), 0.0)
+               if (TE(I,J,K) < T_ICE_ALL .and. qtot > 0.0) then
+                  dq = min(qtot, (T_ICE_ALL-TE(I,J,K))/fusion_over_cp)
+                  frac = dq/qtot
+                  dq_ls = frac*max(QCL(I,J,K), 0.0)
+                  dq_an = frac*max(QAL(I,J,K), 0.0)
+                  dq = dq_ls + dq_an
 
-      dQil = 0.0
-      dNil =0.0
-      DQmax  = 0.0
+                  ! Remove the frozen droplet fraction and limit new ice number by frozen mass.
+                  dn = frac*max(NL(I,J,K), 0.0)
+                  NL(I,J,K) = NL(I,J,K) - dn
+                  NI(I,J,K) = NI(I,J,K) + min(dn, dq/mice_new)
 
-      ! freeze liquid instantaneosly below -40 C
-      where( TE <= T_ICE_ALL )
-         DQmax = (T_ICE_ALL - TE)*MAPL_CP/(MAPL_ALHS-MAPL_ALHL)
-         dQil = min(QLTOT , DQmax)
-      end where
+                  ! Preserve the source cloud category during phase changes.
+                  QCL(I,J,K) = QCL(I,J,K) - dq_ls
+                  QAL(I,J,K) = QAL(I,J,K) - dq_an
+                  QCI(I,J,K) = QCI(I,J,K) + dq_ls
+                  QAI(I,J,K) = QAI(I,J,K) + dq_an
+                  TE(I,J,K) = TE(I,J,K) + fusion_over_cp*dq
+               endif
 
-      where ((dQil .le. DQmax) .and. (dQil .gt. 0.0))
-         dNil = NL
-      end where
+               ! Melt only the ice mass and number supported by the available heating.
+               qtot = max(QCI(I,J,K), 0.0) + max(QAI(I,J,K), 0.0)
+               if (TE(I,J,K) > T_ICE_MAX .and. qtot > 0.0) then
+                  dq = min(qtot, (TE(I,J,K)-T_ICE_MAX)/fusion_over_cp)
+                  frac = dq/qtot
+                  dq_ls = frac*max(QCI(I,J,K), 0.0)
+                  dq_an = frac*max(QAI(I,J,K), 0.0)
+                  dq = dq_ls + dq_an
 
-      where ((dQil .gt. DQmax) .and. (dQil .gt. tiny(0.0)))
-         dNil  =  NL*DQmax/dQil
-      end where
+                  dn = frac*max(NI(I,J,K), 0.0)
+                  NI(I,J,K) = NI(I,J,K) - dn
+                  NL(I,J,K) = NL(I,J,K) + dn
 
-      dQil = max(  0., dQil )
-      QITOT = max(QITOT + dQil, 0.0)
-      QLTOT= max(QLTOT -  dQil, 0.0)
-      NL  = NL - dNil
-      NI   = NI  + dNil
-      TE   = TE + (MAPL_ALHS-MAPL_ALHL)*dQil/MAPL_CP
+                  QCI(I,J,K) = QCI(I,J,K) - dq_ls
+                  QAI(I,J,K) = QAI(I,J,K) - dq_an
+                  QCL(I,J,K) = QCL(I,J,K) + dq_ls
+                  QAL(I,J,K) = QAL(I,J,K) + dq_an
+                  TE(I,J,K) = TE(I,J,K) - fusion_over_cp*dq
+               endif
 
-      dQil = 0.0
-      dNil =0.0
-      DQmax  = 0.0
-
-      ! melt ice instantly above 0^C
-      where( TE > T_ICE_MAX )
-         DQmax =  (TE-T_ICE_MAX) *MAPL_CP/(MAPL_ALHS-MAPL_ALHL)
-         dQil = min(QITOT, DQmax)
-      endwhere
-
-      where ((dQil .le. DQmax) .and. (dQil .gt. 0.0))
-         dNil = NI
-      end where
-      where ((dQil .gt. DQmax) .and. (dQil .gt. tiny(0.0)))
-         dNil  =  NI*DQmax/dQil
-      end where
-      dQil = max(  0., dQil )
-      QLTOT =  max(QLTOT+ dQil, 0.)
-      QITOT = max(QITOT - dQil, 0.)
-      NL  = NL + dNil
-      NI   = NI  - dNil
-
-      TE   = TE - (MAPL_ALHS-MAPL_ALHL)*dQil/MAPL_CP
-
-      QCI   = QITOT*(1.0-FQA)
-      QAI = QITOT*FQA
-      QCL   = QLTOT*(1.0-FQA)
-      QAL = QLTOT*FQA
+            enddo
+         enddo
+      enddo
 
    end subroutine meltfrz_inst2M
 
@@ -6071,8 +6061,8 @@ subroutine hystpdf_2M( &
 
    scice_enabled = scice > 1.0
 
-   ! Detrained ice can seed environmental ice maintenance.
-   ice_active = qc_ice_env > QCMIN .or. QICN > QCMIN
+   ! Only environmental ice can activate the environmental maintenance threshold.
+   ice_active = qc_ice_env > QCMIN
 
    ! =======================================================================
    ! PHASE 2: Precalculate double-Gaussian PDF

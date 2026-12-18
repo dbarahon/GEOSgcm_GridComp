@@ -1207,7 +1207,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
          NRAIN, &
          NSNOW, &
          NGRAUPEL, & 
-         MASS)
+         MASS, GF2M_HOM_NEW_ICE_DIAM)
     
     ! Lowe tropospheric stability and estimated inversion strength
     call MAPL_GetPointer(EXPORT, LTS,   'LTS'  , ALLOC=.TRUE., RC=STATUS); VERIFY_(STATUS)
@@ -1866,7 +1866,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
          NRAIN, &
          NSNOW, &
          NGRAUPEL, & 
-         MASS)
+         MASS, GF2M_HOM_NEW_ICE_DIAM)
          
         
         ! Update macrophysics tendencies
@@ -2579,7 +2579,7 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
          NRAIN, &
          NSNOW, &
          NGRAUPEL, & 
-         MASS)
+         MASS, GF2M_HOM_NEW_ICE_DIAM)
          
       
        ! Radiation geometry must not modify prognostic cloud areas.

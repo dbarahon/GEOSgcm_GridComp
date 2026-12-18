@@ -255,14 +255,16 @@ real(r8) :: xxls_squared
  character(len=16)  :: micro_mg_precip_frac_method  ! type of precipitation fraction method
 real(r8)           :: micro_mg_berg_eff_factor     ! berg efficiency factor
 
-integer           :: micro_mg_berg_eff_factor_mode = 0
+integer           :: micro_mg_berg_eff_factor_mode = 2
+real(r8)           :: micro_mg_wbf_transition = 0.01_r8
 logical  :: allow_sed_supersat ! Allow supersaturated conditions after sedimentation loop
 logical  :: do_sb_physics ! do SB 2001 autoconversion or accretion physics
 
 !===============================================================================
 contains
 !===============================================================================
-subroutine micro_mg_init(micro_mg_dcs, micro_mg_do_graupel_in,  micro_mg_berg_eff_factor_in,  muicst_in)
+subroutine micro_mg_init(micro_mg_dcs, micro_mg_do_graupel_in, micro_mg_berg_eff_factor_in, muicst_in, &
+                          wbf_mode, wbf_transition)
 
 !subroutine micro_mg_init( &
 !     kind, gravit, rair, rh2o, cpair,    &
@@ -315,6 +317,8 @@ subroutine micro_mg_init(micro_mg_dcs, micro_mg_do_graupel_in,  micro_mg_berg_ef
 
 
   real(r8), intent(in)  :: muicst_in
+  integer, optional, intent(in) :: wbf_mode
+  real(r8), optional, intent(in) :: wbf_transition
 
   character(128)  :: errstring    ! Output status (non-blank for error return)
 
@@ -347,16 +351,11 @@ subroutine micro_mg_init(micro_mg_dcs, micro_mg_do_graupel_in,  micro_mg_berg_ef
   micro_mg_precip_frac_method = 'max_overlap' !'max_overlap' !'in_cloud'
   
   
-  micro_mg_berg_eff_factor    = 1.0
-  micro_mg_berg_eff_factor_mode    = 0
-  
-  if (micro_mg_berg_eff_factor_in > 0) then
-    micro_mg_berg_eff_factor    = micro_mg_berg_eff_factor_in
-    micro_mg_berg_eff_factor_mode    = 0  
-  else   
-    micro_mg_berg_eff_factor    = abs(micro_mg_berg_eff_factor_in)
-    micro_mg_berg_eff_factor_mode    = 1  
-  end if
+  micro_mg_berg_eff_factor = min(max(micro_mg_berg_eff_factor_in, 0._r8), 1._r8)
+  micro_mg_berg_eff_factor_mode = 2
+  micro_mg_wbf_transition = 0.01_r8
+  if (present(wbf_mode)) micro_mg_berg_eff_factor_mode = wbf_mode
+  if (present(wbf_transition)) micro_mg_wbf_transition = max(wbf_transition, 1.e-6_r8)
      
   
   allow_sed_supersat          = .true.
@@ -480,7 +479,7 @@ subroutine micro_mg_tend_interface ( DT_MICRO, &
                              npccnor8, npsacwsor8,npraor8,nsubcor8, nprc1or8, &  ! Number tendencies for liquid
                              npraior8, nnucctor8, nnucccor8, nnuccdor8, nsubior8, nprcior8, nsacwior8,  &  ! Number tendencies for ice
                              ts_auticex,  ui_scalex, dcritx, disp_liux, nbincontactdustx, urscalex, nsteps_sed_scale, &
-                             nccons_in, nicons_in, ngcons_in, ncnst, ninst, ngnst) ! tuning paramaters
+                             nccons_in, nicons_in, ngcons_in, ncnst, ninst, ngnst, cnv_frc) ! tuning parameters
 
 
 ! definitions
@@ -489,6 +488,8 @@ subroutine micro_mg_tend_interface ( DT_MICRO, &
    REAL, intent(in)     :: DT_MICRO
    real(r8), intent(in) :: DT_MOIST
    INTEGER, intent(in) :: LM, ncol
+   real(r8), intent(in), optional :: cnv_frc(ncol)
+   real(r8) :: cnv_frc_col(ncol)
    real(r8), dimension(1,1:LM)  ::                                                     &
                              ter8,                          qvr8,                              &
                              qcr8,                          qir8,                          &
@@ -651,6 +652,9 @@ subroutine micro_mg_tend_interface ( DT_MICRO, &
      !!!!!!!!!!!!!!Iteration
 
 
+      cnv_frc_col = 0._r8
+      if (present(cnv_frc)) cnv_frc_col = cnv_frc
+
       DO N_MICRO = 1, num_steps_micro
                    ! reset prognostic vars
                   qrr8   = QRAIN_tmp
@@ -738,7 +742,7 @@ subroutine micro_mg_tend_interface ( DT_MICRO, &
                              npccnor8, npsacwsor8,npraor8,nsubcor8, nprc1or8, &  ! Number tendencies for liquid
                              npraior8, nnucctor8, nnucccor8, nnuccdor8, nsubior8, nprcior8, nsacwior8,  &  ! Number tendencies for ice
                              ts_auticex,  ui_scalex, dcritx, disp_liux, nbincontactdustx, urscalex, nsteps_sed_scale, &
-                             nccons_in, nicons_in, ngcons_in, ncnst, ninst, ngnst) ! tuning constants
+                             nccons_in, nicons_in, ngcons_in, ncnst, ninst, ngnst, cnv_frc_col) ! tuning constants
 
            ! Substepping update
                   ! prognostic vars
@@ -1263,7 +1267,7 @@ subroutine micro_mg_tend ( &
       npccno, npsacwso, nprao, nsubco, nprc1o, &  ! Number tendencies for liquid
       npraio, nnuccto, nnuccco, nnuccdo, nsubio, nprcio, nsacwio,  &  ! Number tendencies for ice
       ts_auto_ice,   ui_scale, dcrit, disp_liu, nbincontactdust, urscale, nsteps_sed_scale, &
-      nccons, nicons, ngcons, ncnst, ninst, ngnst)
+      nccons, nicons, ngcons, ncnst, ninst, ngnst, cnv_frc)
   ! Constituent properties.
   use micro_mg_utils, only: &
        mg_liq_props, &
@@ -1314,6 +1318,7 @@ subroutine micro_mg_tend ( &
   ! input arguments
   integer,  intent(in) :: mgncol         ! number of microphysics columns
   integer,  intent(in) :: nlev           ! number of layers
+  real(r8), intent(in) :: cnv_frc(mgncol) ! CAPE-derived convective fraction
   real(r8), intent(in) :: deltatin       ! time step (s)
   real(r8), intent(in) :: t(mgncol,nlev) ! input temperature (K)
   real(r8), intent(in) :: q(mgncol,nlev) ! input h20 vapor mixing ratio (kg/kg)
@@ -2701,7 +2706,8 @@ subroutine micro_mg_tend ( &
           qvl(:,k), qvi(:,k), asn(:,k), qcic(1:mgncol,k), qsic(:,k), lams(:,k), n0s(:,k), &
           bergs(:,k), mgncol)
 
-     bergs(:,k)=bergs(:,k)*get_wbf_factor(t(:,k), micro_mg_berg_eff_factor_mode, micro_mg_berg_eff_factor)
+     bergs(:,k)=bergs(:,k)*get_wbf_factor(t(:,k), micro_mg_berg_eff_factor_mode, micro_mg_berg_eff_factor, &
+               cnv_frc, micro_mg_wbf_transition)
 
      if (do_cldice) then
 
@@ -2711,7 +2717,8 @@ subroutine micro_mg_tend ( &
 
          ! Convert in-cloud WBF to a grid-mean rate using maximum phase overlap.
          berg(:,k) = berg(:,k)*min(icldm(:,k), lcldm(:,k))* &
-              get_wbf_factor(t(:,k), micro_mg_berg_eff_factor_mode, micro_mg_berg_eff_factor)
+              get_wbf_factor(t(:,k), micro_mg_berg_eff_factor_mode, micro_mg_berg_eff_factor, &
+               cnv_frc, micro_mg_wbf_transition)
 
         where (ice_sublim(:,k) < 0._r8 .and. qi(:,k) > qsmall .and. icldm(:,k) > mincld)
            nsubi(:,k) = sublim_factor*ice_sublim(:,k) / qi(:,k) * ni(:,k) / icldm(:,k)

@@ -854,31 +854,32 @@ subroutine ice_deposition_sublimation(t, qv, qi, ni, &
 end subroutine ice_deposition_sublimation
 
 
-pure elemental real(r8) function get_wbf_factor(t, mode, wbf_const) result(fwbf)
+pure elemental real(r8) function get_wbf_factor(t, mode, wbf_const, cnv_frc, wbf_transition) result(fwbf)
 
-  real(r8), intent(in) :: t
-  integer,  intent(in) :: mode
-  real(r8), intent(in) :: wbf_const
+  real(r8), intent(in) :: t, wbf_const
+  integer, intent(in) :: mode
+  real(r8), optional, intent(in) :: cnv_frc, wbf_transition
+  real(r8) :: f0, ftan, fc, c0
 
-  real(r8) :: ftan
-
-  ftan = 4.9e-12_r8 * exp(0.089_r8*t)
-  ftan = min(max(ftan, 0._r8), 1._r8)
+  f0 = min(max(wbf_const, 0._r8), 1._r8)
 
   select case (mode)
-  
   case (0)
-     ! Constant scaling
-     fwbf = min(max(wbf_const, 0._r8), 1._r8)
-
+     ! Constant scaling.
+     fwbf = f0
   case (1)
-     ! Warm-only Tan correction:
-     ! retain the constant reduction at cold temperatures
-     fwbf = max(min(max(wbf_const, 0._r8), 1._r8), ftan)
-     
+     ! Temperature-dependent Tan scaling.
+     ftan = min(max(4.9e-12_r8 * exp(0.089_r8*t), 0._r8), 1._r8)
+     fwbf = max(f0, ftan)
+  case (2)
+     ! Rapid enhancement in convectively active columns.
+     fc = 0._r8
+     c0 = 0.01_r8
+     if (present(cnv_frc)) fc = min(max(cnv_frc, 0._r8), 1._r8)
+     if (present(wbf_transition)) c0 = max(wbf_transition, 1.e-6_r8)
+     fwbf = f0 + (1._r8-f0)*(1._r8-exp(-fc/c0))
   case default
-     fwbf = 1._r8
-
+     fwbf = f0
   end select
 
 end function get_wbf_factor

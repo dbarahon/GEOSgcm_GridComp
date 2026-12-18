@@ -76,6 +76,8 @@ module GEOS_MGB2_2M_InterfaceMod
   integer :: DEBUG_MAMnet_I = 1, DEBUG_MAMnet_J = 1  
 
 
+  integer :: WBF_MODE
+  real    :: WBF_TRANSITION
   real  :: DCS, WBFFACTOR, ND_CST, NI_CST, NG_CST, &
            LCCIRRUS, UISCALE, LIU_MU, NPRE_FRAC, QCVAR_CST, &
            AUT_SCALE, TS_AUTO_ICE, CCN_PARAM, IN_PARAM, &
@@ -456,9 +458,13 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     FHETSOOT=BC_INFAC
     FHETDUST=DUST_INFAC
     
-    call MAPL_GetResource(MAPL, WBFFACTOR,   'WBFFACTOR:', DEFAULT= 0.05 ,__RC__) !scaling for the Bergeron-Findeinsen process rate        
-    !>0 Constant scaling.  < 0 modified Tan (2025) correction: WBFFACTOR =max(abs(WBFFACTOR), ftan)
-     
+    call MAPL_GetResource(MAPL, WBFFACTOR, 'WBFFACTOR:', DEFAULT=0.05, __RC__) ! Background WBF efficiency.
+    call MAPL_GetResource(MAPL, WBF_MODE, 'WBF_MODE:', DEFAULT=2, __RC__) ! 0=constant, 1=Tan, 2=convective.
+    call MAPL_GetResource(MAPL, WBF_TRANSITION, 'WBF_TRANSITION:', DEFAULT=0.01, __RC__) ! Convective fraction e-folding scale.
+    ASSERT_(WBFFACTOR >= 0.0 .and. WBFFACTOR <= 1.0)
+    ASSERT_(WBF_MODE >= 0 .and. WBF_MODE <= 2)
+    ASSERT_(WBF_TRANSITION > 0.0)
+
     micro_mg_berg_eff_factor_in = WBFFACTOR
     call MAPL_GetResource(MAPL, ND_CST ,  'ND_CST:' , DEFAULT=  0.0 ,__RC__) !constant nd (set if greather than zero)      
     call MAPL_GetResource(MAPL, NI_CST ,  'NI_CST:' , DEFAULT=  0.0 ,__RC__) !constant nd (set if greather than zero)     
@@ -535,7 +541,8 @@ subroutine MGB2_2M_Initialize (MAPL, RC)
     if  (MGVERSION .gt. 1) then
         do_graupel = .false.
         if (MGVERSION .gt. 2) do_graupel = .true.
-        call micro_mg_init(Dcsr8, do_graupel,  micro_mg_berg_eff_factor_in, mui_cnstr8)
+        call micro_mg_init(Dcsr8, do_graupel, micro_mg_berg_eff_factor_in, mui_cnstr8, &
+                            WBF_MODE, real(WBF_TRANSITION, ESMF_KIND_R8))
     else
         call ini_micro(Dcsr8, micro_mg_berg_eff_factor_in, 2.0)
     end if
@@ -2367,7 +2374,8 @@ subroutine MGB2_2M_Run  (GC, IMPORT, EXPORT, CLOCK, RC)
                              npccnor8, npsacwsor8,npraor8,nsubcor8, nprc1or8, &  ! Number tendencies for liquid
                              npraior8, nnucctor8, nnucccor8, nnuccdor8, nsubior8, nprcior8, nsacwior8,  &  ! Number tendencies for ice
                              ts_autice, ui_scale, autscx , disp_liu, nbincontactdust, ur_scale, SED_STEP_SC, &
-                             nccons, nicons, ngcons, ncnstr8, ninstr8, ngnstr8)
+                             nccons, nicons, ngcons, ncnstr8, ninstr8, ngnstr8, &
+                              [real(CNV_FRC(I,J), ESMF_KIND_R8)])
 
 
     end if 
